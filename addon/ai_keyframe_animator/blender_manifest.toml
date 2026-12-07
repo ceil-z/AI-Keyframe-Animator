@@ -1,0 +1,21 @@
+schema_version = "1.0.0"
+
+id = "ai_keyframe_animator"
+version = "4.1.0"
+name = "AI Keyframe Animator (Unified Motion Studio)"
+tagline = "AI motion capture, stitching and universal rigid prop interaction"
+maintainer = "AI Keyframe Animator Contributors"
+type = "add-on"
+
+blender_version_min = "4.2.0"
+
+license = [
+  "SPDX:GPL-3.0-or-later",
+]
+
+tags = ["Animation", "Rigging", "3D View"]
+
+[permissions]
+network = "Connect to user-configured motion and LLM services"
+
+files = "Read motion files, save animation caches and managed setup configuration"

@@ -1,0 +1,333 @@
+"""Blender Operators & Async Timer Runner for HY-Motion 1.0 Text-to-Mocap + AI Story Director."""
+
+
+from typing import List, Optional
+
+import bpy
+from bpy.props import EnumProperty
+
+from .compat import check_online_access_allowed, tag_animation_areas_redraw
+from .motion_stitcher import ClipSpec, scan_motion_library, stitch_motion_clips
+from .preferences import get_addon_preferences
+from .t2m_client import AsyncT2MTask, test_t2m_connection
+
+
+_ACTIVE_T2M_TASK: Optional[AsyncT2MTask] = None
+
+T2M_STORY_EXAMPLES = {
+    "STREET_FLARE_PUNCH": "先跳一段活力十足的律动街舞，接着来一记凌厉的跆拳道高踢腿，最后稳稳落地向前霸气直拳收尾",
+    "MARTIAL_ARTS": "先稳步向前走近并摆出拳击架势，接着闪避后连续左右出拳，随后跃起落地抱拳收势",
+    "SINGLE_FLARE": "原地流畅地打一套刚柔并济的太极拳动作，重心平稳移动，双臂圆融划弧",
+    "SINGLE_DANCE": "节奏感极强的街舞律动，伴随双臂挥舞、律动踏步与转身",
+}
+
+
+def _find_target_armature(context, preferred_name: str = ""):
+    if preferred_name:
+        obj = bpy.data.objects.get(preferred_name)
+        if obj and obj.type == "ARMATURE":
+            return obj
+    act = getattr(context, "active_object", None)
+    if act and act.type == "ARMATURE":
+        return act
+    for obj in getattr(context, "selected_objects", []) or []:
+        if obj.type == "ARMATURE":
+            return obj
+    if act and getattr(act, "parent", None) and act.parent.type == "ARMATURE":
+        return act.parent
+    return None
+
+
+def _refresh_library_list(props, folder: str) -> None:
+    if not folder:
+        return
+    if not props.motion_library_dir.strip():
+        props.motion_library_dir = folder
+    scan_dir = bpy.path.abspath(props.motion_library_dir).strip() or folder
+    found = scan_motion_library(scan_dir)
+    # Also ensure clips from `folder` are visible if user had a different folder open
+    if scan_dir != folder:
+        extra = scan_motion_library(folder)
+        existing_paths = {e["filepath"] for e in found}
+        for e in extra:
+            if e["filepath"] not in existing_paths:
+                found.insert(0, e)
+    props.library_clips.clear()
+    for entry in found:
+        item = props.library_clips.add()
+        item.name = entry["name"]
+        item.filepath = entry["filepath"]
+        item.size_kb = float(entry["size_kb"])
+        item.priority = int(entry["priority"])
+    props.library_active_index = 0
+
+
+def _poll_t2m_task() -> Optional[float]:
+    """`bpy.app.timers` callback polling the background HY-Motion generation task on the main thread."""
+    global _ACTIVE_T2M_TASK
+    task = _ACTIVE_T2M_TASK
+    if task is None:
+        return None
+
+    context = bpy.context
+    scene = getattr(context, "scene", None)
+    props = getattr(scene, "ai_keyframe_animator", None) if scene else None
+
+    done, result, error, progress_msg = task.snapshot()
+
+    if not done:
+        if props is not None:
+            props.t2m_is_running = True
+            props.t2m_status = f"{progress_msg} ({task.elapsed}s)"
+        tag_animation_areas_redraw(context)
+        return 0.2
+
+    _ACTIVE_T2M_TASK = None
+    if props is None:
+        return None
+
+    props.t2m_is_running = False
+
+    if task.cancel_event.is_set():
+        props.t2m_status = "已取消本次文字生成真动捕任务。"
+        tag_animation_areas_redraw(context)
+        return None
+
+    if error or result is None or not result.clips:
+        props.t2m_last_error = error or "未收到有效的 HY-Motion 动作结果。"
+        props.t2m_status = "生成失败，请查看下方错误详情。"
+        tag_animation_areas_redraw(context)
+        return None
+
+    props.t2m_last_error = ""
+    props.t2m_last_summary = result.summary
+    meta = task.metadata
+
+    # 1. Refresh Motion Library so generated `.hymotion.json` clips are permanently reusable!
+    try:
+        _refresh_library_list(props, result.cache_dir)
+    except Exception:
+        pass
+
+    # 2. Populate or append to Stitch Queue
+    if not meta.get("append_to_queue", False):
+        props.stitch_clips.clear()
+
+    for clip in result.clips:
+        dst = props.stitch_clips.add()
+        dst.name = f"[HY-Motion] {clip.title}"
+        dst.filepath = clip.filepath
+        dst.trim_start = 0
+        dst.trim_end = 0
+        dst.speed = float(clip.speed)
+        dst.blend_frames = int(clip.blend_frames)
+        dst.blend_mode = str(clip.blend_mode)
+        dst.align_position = bool(clip.align_position)
+        dst.align_yaw = bool(clip.align_yaw)
+
+    props.stitch_active_index = max(0, len(props.stitch_clips) - 1)
+
+    cached_cnt = sum(1 for c in result.clips if c.from_cache)
+    cache_note = f"（其中 {cached_cnt} 段命中本地缓存）" if cached_cnt else ""
+    warn_note = f"\n注意：{'；'.join(result.warnings)}" if result.warnings else ""
+
+    # 3. Auto-stitch onto target Armature if enabled!
+    if meta.get("auto_stitch", True):
+        target_arm = _find_target_armature(context, meta.get("target_arm_name", ""))
+        if target_arm is None:
+            props.t2m_status = (
+                f"已生成 {len(result.clips)} 段真动捕并入队 ({result.elapsed_sec}s{cache_note})，"
+                f"但未找到目标骨架，请选中骨架后点下方“一键无缝拼接”。{warn_note}"
+            )
+            tag_animation_areas_redraw(context)
+            return None
+
+        specs: List[ClipSpec] = [
+            ClipSpec(
+                filepath=bpy.path.abspath(it.filepath),
+                name=it.name,
+                trim_start=int(it.trim_start),
+                trim_end=int(it.trim_end),
+                speed=float(it.speed),
+                blend_frames=int(it.blend_frames),
+                blend_mode=str(it.blend_mode),
+                align_position=bool(it.align_position),
+                align_yaw=bool(it.align_yaw),
+            )
+            for it in props.stitch_clips
+        ]
+        try:
+            report = stitch_motion_clips(
+                context=context,
+                target_arm=target_arm,
+                clips=specs,
+                start_frame=int(props.stitch_start_frame),
+                clear_existing=True,
+                auto_ground_seams=bool(props.stitch_auto_ground_seams),
+                keep_start_at_current_pos=bool(props.stitch_keep_current_pos),
+                arm_spread_deg=float(props.stitch_arm_spread_deg),
+            )
+            try:
+                bpy.ops.ed.undo_push(message="HY-Motion AI Movie Stitch")
+            except Exception:
+                pass
+            seams_str = f"，接缝帧 {report.seam_frames}" if report.seam_frames else ""
+            msg = (
+                f"电影长动捕完成！生成 {len(result.clips)} 段并无缝拼接共 {report.clips_stitched} 段 → "
+                f"帧 {report.frame_start}~{report.frame_end}（{report.total_frames} 帧 / {report.bones_animated} 骨骼"
+                f"{seams_str}，总耗时 {result.elapsed_sec}s{cache_note}）{warn_note}"
+            )
+            props.t2m_status = msg
+            props.stitch_status = msg
+        except Exception as exc:
+            props.t2m_last_error = f"真动捕已生成并保存至动作库，但自动拼接失败：{exc}"
+            props.t2m_status = "生成完成但自动拼接出错，可在下方拼接队列手动重试。"
+    else:
+        props.t2m_status = (
+            f"已生成 {len(result.clips)} 段真动捕并存入动作库与队列 ({result.elapsed_sec}s{cache_note})，"
+            f"可微调顺序/倍速后点击“一键无缝拼接”。{warn_note}"
+        )
+
+    tag_animation_areas_redraw(context)
+    return None
+
+
+def cancel_active_t2m_generation() -> None:
+    """Cancel any running HY-Motion task and unregister its polling timer."""
+    global _ACTIVE_T2M_TASK
+    if _ACTIVE_T2M_TASK is not None:
+        _ACTIVE_T2M_TASK.cancel()
+        _ACTIVE_T2M_TASK = None
+    try:
+        if bpy.app.timers.is_registered(_poll_t2m_task):
+            bpy.app.timers.unregister(_poll_t2m_task)
+    except Exception:
+        pass
+
+
+class AI_ANIM_OT_t2m_generate(bpy.types.Operator):
+    bl_idname = "ai_anim.t2m_generate"
+    bl_label = "HY-Motion 文字直出真动捕"
+    bl_description = "由 DeepSeek 导演自动拆分剧情并调用 HY-Motion 1.0 云端生成 30fps SMPL-H 真动捕动作，自动缓存并无缝拼接到当前角色"
+    bl_options = {"REGISTER"}
+
+    def execute(self, context):
+        global _ACTIVE_T2M_TASK
+        props = context.scene.ai_keyframe_animator
+        prefs = get_addon_preferences(context)
+
+        if _ACTIVE_T2M_TASK is not None and not _ACTIVE_T2M_TASK.done:
+            self.report({"WARNING"}, "已有文生真动捕任务正在运行，请等待或先取消。")
+            return {"CANCELLED"}
+
+        if prefs is None:
+            self.report({"ERROR"}, "无法读取插件偏好设置。")
+            return {"CANCELLED"}
+
+        story = (props.t2m_prompt or "").strip()
+        if not story:
+            self.report({"WARNING"}, "请先输入动作描述或电影剧情（可点右侧“示例”快速体验）。")
+            return {"CANCELLED"}
+
+        target_arm = _find_target_armature(context)
+        if props.t2m_auto_stitch and target_arm is None:
+            self.report({"ERROR"}, "已开启“生成后自动拼接”，请先在 3D 视图中选中目标人物的骨架 (Armature)！")
+            return {"CANCELLED"}
+
+        t2m_cfg = prefs.build_t2m_config(fallback_dir=props.motion_library_dir)
+        allowed, reason = check_online_access_allowed(t2m_cfg.base_url)
+        if not allowed:
+            props.t2m_last_error = reason
+            self.report({"ERROR"}, reason)
+            return {"CANCELLED"}
+
+        llm_cfg = prefs.build_llm_config()
+        single_mode = props.t2m_mode == "SINGLE_CLIP"
+
+        props.t2m_is_running = True
+        props.t2m_last_error = ""
+        props.t2m_status = "正在启动 AI 导演与 HY-Motion 1.0 动捕..."
+
+        task = AsyncT2MTask(
+            t2m_config=t2m_cfg,
+            llm_config=llm_cfg,
+            story_prompt=story,
+            single_clip_mode=single_mode,
+            default_duration_sec=float(props.t2m_clip_duration),
+            max_segments=int(props.t2m_max_segments),
+            explicit_seed=int(props.t2m_seed),
+            metadata={
+                "auto_stitch": bool(props.t2m_auto_stitch),
+                "append_to_queue": bool(props.t2m_append_to_queue),
+                "target_arm_name": target_arm.name if target_arm else "",
+            },
+        )
+        _ACTIVE_T2M_TASK = task
+        task.start()
+
+        if not bpy.app.timers.is_registered(_poll_t2m_task):
+            bpy.app.timers.register(_poll_t2m_task, first_interval=0.15)
+
+        tag_animation_areas_redraw(context)
+        self.report({"INFO"}, "已提交 HY-Motion 1.0 后台生成任务，视图可自由操作...")
+        return {"FINISHED"}
+
+
+class AI_ANIM_OT_t2m_cancel(bpy.types.Operator):
+    bl_idname = "ai_anim.t2m_cancel"
+    bl_label = "取消文生真动捕"
+    bl_description = "中止当前正在进行的 HY-Motion 1.0 云端动作生成任务"
+
+    def execute(self, context):
+        cancel_active_t2m_generation()
+        props = context.scene.ai_keyframe_animator
+        props.t2m_is_running = False
+        props.t2m_status = "已取消当前文生真动捕任务。"
+        tag_animation_areas_redraw(context)
+        self.report({"INFO"}, props.t2m_status)
+        return {"FINISHED"}
+
+
+class AI_ANIM_OT_test_t2m_connection(bpy.types.Operator):
+    bl_idname = "ai_anim.test_t2m_connection"
+    bl_label = "测试 HY-Motion 服务连接"
+    bl_description = "验证当前配置的 HY-Motion 1.0 云端或自建 Gradio 服务是否在线可用"
+
+    def execute(self, context):
+        prefs = get_addon_preferences(context)
+        if prefs is None:
+            self.report({"ERROR"}, "无法读取插件偏好设置。")
+            return {"CANCELLED"}
+        cfg = prefs.build_t2m_config()
+        ok, msg = test_t2m_connection(cfg)
+        props = getattr(context.scene, "ai_keyframe_animator", None)
+        if props is not None:
+            props.t2m_status = msg
+            props.t2m_last_error = "" if ok else msg
+        self.report({"INFO" if ok else "ERROR"}, msg)
+        return {"FINISHED" if ok else "CANCELLED"}
+
+
+class AI_ANIM_OT_fill_t2m_example(bpy.types.Operator):
+    bl_idname = "ai_anim.fill_t2m_example"
+    bl_label = "填入电影剧情示例"
+    bl_description = "一键填入适合 HY-Motion 1.0 的中文动作或长剧情示例"
+
+    preset_key: EnumProperty(
+        items=[
+            ("STREET_FLARE_PUNCH", "街舞+托马斯+出拳", ""),
+            ("MARTIAL_ARTS", "武术走近+旋踢+抱拳", ""),
+            ("SINGLE_FLARE", "单段托马斯全旋", ""),
+            ("SINGLE_DANCE", "单段律动街舞", ""),
+        ],
+        default="STREET_FLARE_PUNCH",
+    )
+
+    def execute(self, context):
+        props = context.scene.ai_keyframe_animator
+        props.t2m_prompt = T2M_STORY_EXAMPLES.get(self.preset_key, T2M_STORY_EXAMPLES["STREET_FLARE_PUNCH"])
+        if self.preset_key.startswith("SINGLE_"):
+            props.t2m_mode = "SINGLE_CLIP"
+        else:
+            props.t2m_mode = "STORY_LONG"
+        return {"FINISHED"}
