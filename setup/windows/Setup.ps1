@@ -3,11 +3,11 @@ $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $Root = Join-Path $env:LOCALAPPDATA "AIKeyframeAnimator"
 $Source = $PSScriptRoot
-$Addon = "ai_keyframe_animator-4.2.0-blender42plus.zip"
-$Legacy = "ai_keyframe_animator-4.2.0-legacy36_41.zip"
+$Addon = "ai_keyframe_animator-4.2.2-blender42plus.zip"
+$Legacy = "ai_keyframe_animator-4.2.2-legacy36_41.zip"
 New-Item -ItemType Directory -Force -Path $Root | Out-Null
 if ([IO.Path]::GetFullPath($Source) -ne [IO.Path]::GetFullPath($Root)) {
-  foreach($f in @("Setup.ps1","Setup.cmd","StartBackend.ps1","StartBackend.cmd",$Addon,$Legacy,"README.md","README_zh.md","USER_GUIDE_zh.md","USER_GUIDE_en.md","PUBLISH_zh.md","PUBLISH_en.md","runtime")) {
+  foreach($f in @("Setup.ps1","Setup.cmd","StartBackend.ps1","StartBackend.cmd",$Addon,$Legacy,"README.md","README_zh.md","USER_GUIDE_zh.md","USER_GUIDE_en.md","PUBLISH_zh.md","PUBLISH_en.md","FREE_CPU_zh.md","FREE_CPU_en.md","runtime")) {
     if($f -eq "runtime"){
       $dst=Join-Path $Root "runtime";New-Item -ItemType Directory -Force $dst | Out-Null
       Copy-Item -Path (Join-Path $Source "runtime\*") -Destination $dst -Recurse -Force
@@ -15,7 +15,7 @@ if ([IO.Path]::GetFullPath($Source) -ne [IO.Path]::GetFullPath($Root)) {
   }
 }
 $ConfigFile = Join-Path $Root "setup.json"
-$Config = @{profile="Cloud"; backend="HY_MOTION_HF_OFFICIAL"; base_url="https://tencent-hy-motion-1-0.hf.space"; model="HY-Motion-1.0-Lite"; gguf="Qwen3-8B-Q4_K_M.gguf"; flow_exe=""}
+$Config = @{profile="Free-CPU"; backend="FREE_PROCEDURAL"; base_url=""; model="HY-Motion-1.0-Lite"; gguf="Qwen3-8B-Q4_K_M.gguf"; flow_exe=""}
 if(Test-Path $ConfigFile) {
   try { $saved = Get-Content $ConfigFile -Raw | ConvertFrom-Json; $saved.PSObject.Properties | ForEach-Object {$Config[$_.Name]=$_.Value} } catch {}
 }
@@ -254,7 +254,7 @@ function Detect {
   Write-Host "安装目录: $Root；模型/程序目录: $Data"
   $disk=Get-PSDrive -Name ([IO.Path]::GetPathRoot($Data).Substring(0,1)) -ErrorAction SilentlyContinue
   if($disk){Write-Host ("Free disk: "+[math]::Round($disk.Free/1GB,1)+" GB")}
-  Write-Host "建议：核显/无独显先云端；Intel/AMD 可试 ComfyUI；NVIDIA 24GB 可试 Lite，26GB+ 可试 Standard。CPU 方案实验性。"
+  Write-Host "建议：核显/无独显先使用免费程序化 CPU 或按 FREE_CPU_zh.md 配置 MDM/DiP；Intel/AMD 可试 ComfyUI；NVIDIA 24GB 可试 Lite，26GB+ 可试 Standard。CPU 方案实验性。"
   Write-Host "当前配置: $($Config.profile), $($Config.base_url)"
   $f=Find-Flow;if($f){Write-Host "FlowHMR: $f"}else{Write-Host "FlowHMR: 尚未找到"}
 }
@@ -263,7 +263,7 @@ function Cloud {
   Write-Host "云端模式已保存；HF 与 DeepSeek Key 在 Blender 偏好设置中由用户自行配置。"
 }
 while($true){
-  Write-Host "`n=== AI Keyframe Animator 4.1 | Windows 安装 / 维护向导 ===" -ForegroundColor Cyan
+  Write-Host "`n=== AI Keyframe Animator 4.2.2 | Windows 安装 / 维护向导 ===" -ForegroundColor Cyan
   Write-Host "1 硬件检测 / 查看当前配置"
   Write-Host "2 云端模式（任意电脑，保留 API 配额限制）"
   Write-Host "3 安装 FlowHMR Windows / 绑定已有桌面端"
@@ -274,8 +274,9 @@ while($true){
   Write-Host "8 启动已安装本地动作后端"
   Write-Host "9 打开安装目录"
   Write-Host "10 选择其他模型/程序存储目录（不迁移已有文件）"
-  Write-Host "11 快速配置（默认云端/保留既有后端，选装 FlowHMR，再安装插件）"
+  Write-Host "11 快速配置（默认程序化 CPU/保留既有后端，选装 FlowHMR，再安装插件）"
   Write-Host "12 切换目标 Blender 程序"
+  Write-Host "13 免费本地程序化 CPU（无需额外依赖）"
   Write-Host "0 退出"
   $c=Read-Host "请选择（Enter=快速配置）"
   if(!$c){$c="11"}
@@ -308,6 +309,7 @@ while($true){
         if(!(Test-Path $b -PathType Leaf)){throw "Blender 程序不存在"}
         $Config.blender=$b;Save-Config
       }
+      "13"{$Config.backend="FREE_PROCEDURAL";$Config.base_url="";$Config.profile="Free-CPU";Save-Config;Write-Host "已保存免费 CPU 配置；安装/应用配置后使用。MDM/DiP 请阅读 FREE_CPU_zh.md。本机 HY-Motion/ComfyUI 可保持锁定；远程服务须在 Blender 手动解锁。"}
       "0"{Save-Config;exit}
       default{Write-Host "请输入菜单数字"}
     }

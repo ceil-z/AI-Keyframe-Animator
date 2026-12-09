@@ -14,7 +14,7 @@ def main():
     remote=git(dst,"remote","get-url","origin").rstrip("/").removesuffix(".git")
     if remote not in ("https://github.com/"+TARGET,"git@github.com:"+TARGET,"ssh://git@github.com/"+TARGET):raise SystemExit("Unexpected origin: "+remote)
     if git(dst,"status","--porcelain"):raise SystemExit("Commit or stash changes first; clone must be clean")
-    if git(dst,"branch","--show-current") in ("main","master",""):raise SystemExit("Create a review branch first (git switch -c release/v4.2.0)")
+    if git(dst,"branch","--show-current") in ("main","master",""):raise SystemExit("Create a review branch first (git switch -c release/v4.2.2)")
     tag="v"+(ROOT/"VERSION").read_text().strip()
     if git(dst,"tag","--list",tag):raise SystemExit("Version tag already exists locally; choose a new version before applying")
     files=[]

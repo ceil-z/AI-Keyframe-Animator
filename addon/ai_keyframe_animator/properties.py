@@ -448,8 +448,8 @@ class AIKeyframeAnimatorSceneProps(bpy.types.PropertyGroup):
     t2m_mode: EnumProperty(
         name="生成模式",
         items=[
-            ("STORY_LONG", "电影长剧情自动拆段", "由 DeepSeek 自动拆成多段真动捕并逐段云端生成、无缝接续拼接"),
-            ("SINGLE_CLIP", "单段真动捕生成", "按文字生成 1 段 0.5~12 秒真动捕片段并永久保存到动作库"),
+            ("STORY_LONG", "长动作 / 分段", "本地引擎每行一段；云端导演模式可自动拆分"),
+            ("SINGLE_CLIP", "单段动作生成", "按文字生成一段骨骼动作并保存到动作库"),
         ],
         default="STORY_LONG",
     )

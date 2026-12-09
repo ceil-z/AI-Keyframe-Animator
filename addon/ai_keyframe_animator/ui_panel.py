@@ -304,7 +304,7 @@ class VIEW3D_PT_ai_keyframe_animator(bpy.types.Panel):
 
 
 class VIEW3D_PT_ai_text_to_mocap(bpy.types.Panel):
-    bl_label = "2. 文字直出长动捕 (HY-Motion 1.0)"
+    bl_label = "2. 文字生成动作 (Free CPU / HY-Motion)"
     bl_idname = "VIEW3D_PT_ai_text_to_mocap"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
@@ -315,18 +315,34 @@ class VIEW3D_PT_ai_text_to_mocap(bpy.types.Panel):
         props = context.scene.ai_keyframe_animator
         prefs = get_addon_preferences(context)
 
+        if prefs:
+            from .free_motion import LABELS, FREE_BACKENDS
+            from .t2m_client import LOCK_ALLOWED_BACKENDS
+            layout.prop(prefs,"t2m_free_only",text="零云端费用锁定（文字动作）")
+            layout.prop(prefs,"t2m_provider",text="当前引擎")
+            if prefs.t2m_free_only and prefs.t2m_provider not in LOCK_ALLOWED_BACKENDS:
+                layout.label(text="远程后端已锁定；请选择本机引擎。",icon="ERROR")
+            elif prefs.t2m_free_only and prefs.t2m_provider not in FREE_BACKENDS:
+                layout.label(text="本机 HY-Motion / ComfyUI · 英文直出 · 免导演 API",icon="INFO")
+            elif prefs.t2m_provider not in LOCK_ALLOWED_BACKENDS:
+                layout.label(text="远程服务可能收费。",icon="ERROR")
+            elif prefs.t2m_provider in FREE_BACKENDS:
+                layout.label(text=LABELS[prefs.t2m_provider]+" · 免导演 API",icon="INFO")
         # Mode & Prompt Input
         pbox = layout.box()
         pbox.prop(props, "t2m_mode", text="模式")
         pbox.prop(props, "t2m_prompt", text="", icon="GREASEPENCIL")
 
         ex_row = pbox.row(align=True)
-        op1 = ex_row.operator("ai_anim.fill_t2m_example", text="街舞+高踢+出拳")
-        op1.preset_key = "STREET_FLARE_PUNCH"
-        op2 = ex_row.operator("ai_anim.fill_t2m_example", text="拳击闪避连击")
-        op2.preset_key = "MARTIAL_ARTS"
-        op3 = ex_row.operator("ai_anim.fill_t2m_example", text="单段太极")
-        op3.preset_key = "SINGLE_FLARE"
+        if prefs and prefs.t2m_provider=="FREE_PROCEDURAL":
+            ex_row.operator("ai_anim.fill_t2m_example",text="走路→转身→挥手").preset_key="FREE_SEQUENCE"
+            ex_row.operator("ai_anim.fill_t2m_example",text="下蹲").preset_key="SINGLE_FREE_SQUAT"
+        elif prefs and prefs.t2m_provider in {"FREE_MDM","FREE_DIP"}:
+            ex_row.operator("ai_anim.fill_t2m_example",text="英文抬手").preset_key="SINGLE_MDM_RAISE"
+            ex_row.operator("ai_anim.fill_t2m_example",text="英文长动作").preset_key="MDM_SEQUENCE"
+        else:
+            ex_row.operator("ai_anim.fill_t2m_example",text="街舞+高踢+出拳").preset_key="STREET_FLARE_PUNCH"
+            ex_row.operator("ai_anim.fill_t2m_example",text="拳击闪避连击").preset_key="MARTIAL_ARTS"
 
         # Duration / Segments / Seed / Auto-Stitch Options
         obox = layout.box()
@@ -352,9 +368,9 @@ class VIEW3D_PT_ai_text_to_mocap(bpy.types.Panel):
             act_row.operator("ai_anim.t2m_cancel", text="取消文字动作生成", icon="CANCEL")
         else:
             lbl = (
-                "AI 导演 + HY-Motion 一键长动捕"
+                "文字生成长动作 / 分段"
                 if props.t2m_mode == "STORY_LONG"
-                else "HY-Motion 生成单段真动捕"
+                else "生成单段骨骼动作"
             )
             act_row.operator("ai_anim.t2m_generate", text=lbl, icon="ARMATURE_DATA")
 
@@ -380,7 +396,7 @@ class VIEW3D_PT_ai_text_to_mocap(bpy.types.Panel):
             hdr.prop(
                 props,
                 "show_t2m_settings",
-                text="HY-Motion 后端 / Token / 备用设置",
+                text="动作引擎 / 免费锁定 / 后端设置",
                 icon="TRIA_DOWN" if props.show_t2m_settings else "TRIA_RIGHT",
                 emboss=False,
             )

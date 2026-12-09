@@ -5,8 +5,8 @@ def root():
     if sys.platform=="darwin":return Path.home()/"Library"/"Application Support"/"AIKeyframeAnimator"
     if os.name=="nt":return Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"AIKeyframeAnimator"
     return Path(os.environ.get("XDG_CONFIG_HOME",str(Path.home()/".config")))/"AIKeyframeAnimator"
-DEFAULT={"profile":"Cloud","backend":"HY_MOTION_HF_OFFICIAL","base_url":"https://tencent-hy-motion-1-0.hf.space","model":"HY-Motion-1.0-Lite","gguf":"Qwen3-8B-Q4_K_M.gguf"}
-ALLOWED={"profile","backend","base_url","model","gguf","blender","python","hy_repo","comfy_root","device","flow_exe","data_root","flow_release","comfy_release"}
+DEFAULT={"profile":"Free-CPU","backend":"FREE_PROCEDURAL","base_url":"","model":"HY-Motion-1.0-Lite","gguf":"Qwen3-8B-Q4_K_M.gguf"}
+ALLOWED={"profile","backend","base_url","model","gguf","blender","python","hy_repo","comfy_root","device","flow_exe","data_root","flow_release","comfy_release","cpu_python","cpu_repo","cpu_mdm_model","cpu_dip_model"}
 def update(pairs):
     d=DEFAULT.copy();path=root()/"setup.json"
     if path.exists():

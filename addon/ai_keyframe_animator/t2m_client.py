@@ -40,6 +40,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from .compat import check_online_access_allowed, is_local_url
 from . import local_motion_backends as local
 from . import modelscope_motion as ms
+from . import free_motion as free
 from .llm_client import (
     LLMClientError,
     LLMConfig,
@@ -78,13 +79,18 @@ T2M_PROVIDER_PRESETS: Dict[str, Dict[str, Any]] = {
         "description": "连接任意自建服务器（AutoDL / RunPod / Colab / 本地 gradio_app.py）",
     },
 }
+for _key, _label in free.LABELS.items():
+    T2M_PROVIDER_PRESETS[_key] = {"label": _label + "（完全本地）", "base_url": "", "env_var": "", "description": "无云端算力费用；MDM/DiP 需独立安装官方模型环境，程序化无需模型"}
 
 
 def get_t2m_provider_enum_items():
     # The first two numerical values match 3.3.4 preferences.
-    order=("HY_MOTION_HF_OFFICIAL","HY_MOTION_CUSTOM","HY_MOTION_LOCAL_BRIDGE","HY_MOTION_COMFYUI","HY_MOTION_MODELSCOPE")
+    order=("HY_MOTION_HF_OFFICIAL","HY_MOTION_CUSTOM","HY_MOTION_LOCAL_BRIDGE","HY_MOTION_COMFYUI","HY_MOTION_MODELSCOPE","FREE_PROCEDURAL","FREE_MDM","FREE_DIP")
     return [(key,T2M_PROVIDER_PRESETS[key]["label"],T2M_PROVIDER_PRESETS[key]["description"],i)
             for i,key in enumerate(order)]
+
+
+LOCK_ALLOWED_BACKENDS = free.FREE_BACKENDS | frozenset(local.LOCAL_BACKENDS)
 
 
 class T2MClientError(Exception):
@@ -123,6 +129,13 @@ class T2MConfig:
     fallback_timeout: float = 3600.0
     fallback_auth_token: str = ""
     fallback_model: str = ""
+    free_only: bool = False  # Preference default is True; existing API clients opt in.
+    cpu_python: str = ""
+    cpu_repo: str = ""
+    cpu_mdm_model: str = ""
+    cpu_dip_model: str = ""
+    cpu_threads: int = 4
+    cpu_trusted: bool = False
     proxy_url: str = ""  # Blank=auto (system proxy + direct + Schannel fallback), or "DIRECT" / "http://127.0.0.1:7892"
 
 
@@ -155,6 +168,7 @@ class T2MGeneratedClip:
     blend_mode: str = "CROSSFADE"
     align_position: bool = True
     align_yaw: bool = True
+    backend: str = ""
 
 
 @dataclass
@@ -167,7 +181,7 @@ class T2MJobResult:
 
 
 def resolve_t2m_token(configured_token: str, provider_id: str) -> str:
-    if provider_id in local.LOCAL_BACKENDS:
+    if provider_id in local.LOCAL_BACKENDS or provider_id in free.FREE_BACKENDS:
         return ""
     if provider_id==ms.BACKEND:
         return (configured_token or "").strip()
@@ -369,6 +383,10 @@ def _verify_hf_token(auth_token: str, proxy_url: str = "") -> Tuple[Optional[boo
 
 
 def _backend_url(config):
+    if config.free_only and config.backend not in LOCK_ALLOWED_BACKENDS:
+        raise T2MClientError("零云端费用锁定：请选择本地 CPU、HY-Motion 官方桥接或本机 ComfyUI；远程服务需明确解锁。")
+    if config.backend in free.FREE_BACKENDS:
+        return "local-cpu"
     if config.backend in local.LOCAL_BACKENDS:
         return local.local_url(config.base_url)
     if config.backend==ms.BACKEND:
@@ -382,6 +400,8 @@ def test_t2m_connection(config: T2MConfig) -> Tuple[bool, str]:
     """Verify HY-Motion 1.0 Gradio server is reachable and exposes `/generate_motion_func`."""
     try:
         base_url = _backend_url(config)
+        if config.backend in free.FREE_BACKENDS:
+            return True, free.status(config)
     except Exception as exc:
         return False, str(exc)
     allowed, reason = check_online_access_allowed(base_url)
@@ -455,6 +475,8 @@ def _generate_one_backend(
     seed_str = str(seed_int)
 
     cache_root = _default_cache_dir(config.cache_dir)
+    if config.backend in free.FREE_BACKENDS:
+        return _generate_free(config, prompt_clean, dur, seed_int, cfg_val, title, cache_root, cancel_event, progress_callback)
     identity="hymotion_v1" if config.backend=="HY_MOTION_HF_OFFICIAL" else f"hymotion_v2|{config.backend}|{base_url}|{config.local_model}|{config.gguf_name}"
     cache_key = hashlib.sha1(
         f"{identity}|{prompt_clean.lower()}|{dur:.2f}|{seed_int}|{cfg_val:.2f}".encode("utf-8")
@@ -489,6 +511,7 @@ def _generate_one_backend(
                     seed=seed_int,
                     elapsed_sec=0.0,
                     from_cache=True,
+                    backend=config.backend,
                 )
         except Exception:
             pass
@@ -636,7 +659,40 @@ def _generate_one_backend(
         seed=seed_int,
         elapsed_sec=elapsed,
         from_cache=False,
+        backend=config.backend,
     )
+
+
+def _generate_free(config, prompt, dur, seed, cfg, title, root, cancel, progress):
+    if cancel and cancel.is_set():raise T2MClientError("用户已取消。")
+    try:
+        identity = free.identity(config)
+        cache_id=hashlib.sha256(f"free-v1|{identity}|{prompt}|{dur}|{seed}|{cfg}".encode()).hexdigest()[:16]
+        slug=_slugify_filename(title or prompt)
+        path=root/f"{config.backend.lower()}_{slug}_{cache_id}.hymotion.json"
+        started=time.monotonic(); frames=None; hit=False
+        if path.is_file():
+            try:
+                doc=json.loads(path.read_text(encoding="utf-8"))
+                if doc.get("backend")==config.backend and doc.get("cache_id")==cache_id and doc.get("fps")==30 and _valid_cached_frames(doc.get("frames")):
+                    frames=doc["frames"];hit=True
+                    if progress:progress("命中本地 CPU 动作缓存")
+            except (OSError,ValueError,TypeError):pass
+        if frames is None:
+            frames=free.generate(replace(config,cfg_scale=cfg),prompt,dur,seed,cancel,progress)
+            if cancel and cancel.is_set():raise T2MClientError("用户已取消。")
+            if not _valid_cached_frames(frames):raise ValueError("本地后端返回无效动作帧")
+            doc={"format":"hymotion_smplh_v1","fps":30,"title":title or slug,"prompt":prompt,"duration":len(frames)/30,"seed":seed,"cfg_scale":cfg,"backend":config.backend,"cache_id":cache_id,"source_kind":"procedural" if config.backend=="FREE_PROCEDURAL" else "humanml3d_xyz_reconstructed","frames":frames}
+            import tempfile
+            fd,tmp=tempfile.mkstemp(prefix=".cpu-motion-",suffix=".tmp",dir=str(root))
+            try:
+                with os.fdopen(fd,"w",encoding="utf-8") as f:json.dump(doc,f,ensure_ascii=False,separators=(",",":"),allow_nan=False)
+                os.replace(tmp,path)
+            finally:
+                if os.path.exists(tmp):os.unlink(tmp)
+        return T2MGeneratedClip(str(path.resolve()),title or slug,prompt,len(frames)/30,len(frames),fps=30.0,seed=seed,elapsed_sec=round(time.monotonic()-started,2),from_cache=hit,backend=config.backend)
+    except T2MClientError:raise
+    except Exception as exc:raise T2MClientError(f"{free.LABELS[config.backend]} 失败（未切换云端）：{exc}") from exc
 
 
 def _valid_cached_frames(frames):
@@ -655,7 +711,7 @@ def _valid_cached_frames(frames):
 
 
 def fallback_config(config):
-    if config.backend!="HY_MOTION_HF_OFFICIAL":
+    if config.free_only or config.backend!="HY_MOTION_HF_OFFICIAL":
         return None
     if config.fallback_backend==ms.BACKEND:
         return replace(config,backend=ms.BACKEND,base_url=ms.studio_url(config.fallback_url),
@@ -886,7 +942,9 @@ class AsyncT2MTask:
         self.max_segments = max_segments
         self.explicit_seed = int(explicit_seed)
         self.metadata = metadata or {}
-        self.direct_english=bool(direct_english)
+        self.direct_english=bool(direct_english) or t2m_config.free_only or t2m_config.backend in free.FREE_BACKENDS
+        if t2m_config.backend in free.FREE_BACKENDS or t2m_config.free_only:
+            self.llm_config=None
 
         self.cancel_event = threading.Event()
         self._lock = threading.Lock()
@@ -919,9 +977,15 @@ class AsyncT2MTask:
         t0 = time.time()
         try:
             self._set_progress("阶段 1/2：准备动作片段..." if self.direct_english else "阶段 1/2：AI 导演正在拆分长动作并优化动捕提示词...")
-            if self.direct_english:
+            if self.t2m_config.free_only:
+                _backend_url(self.t2m_config)  # Validate backend and loopback before any planning.
+            if self.t2m_config.backend=="FREE_PROCEDURAL":
+                parts=free.segments(self.story_prompt,self.single_clip_mode,self.max_segments)
+                summary="本地关键词动作分段（程序化；无导演 API）"
+                seg_plans=[MotionSegmentPlan(title=label,prompt_en=line,duration_sec=self.default_duration_sec,seed=random.randint(1,99999),blend_frames=10,blend_mode="SMART") for line,label in parts]
+            elif self.direct_english:
                 summary, seg_plans = direct_english_segments(
-                    self.story_prompt,self.single_clip_mode,self.default_duration_sec,self.max_segments)
+                    (self.story_prompt.replace(";","\n").replace("；","\n") if self.t2m_config.backend in free.MODEL_BACKENDS and not self.single_clip_mode else self.story_prompt),self.single_clip_mode,self.default_duration_sec,self.max_segments)
             else:
                 summary, seg_plans = plan_director_story_segments(
                     llm_config=self.llm_config,
@@ -937,6 +1001,8 @@ class AsyncT2MTask:
 
             generated: List[T2MGeneratedClip] = []
             warnings: List[str] = []
+            if self.t2m_config.backend in free.MODEL_BACKENDS:warnings.append("22关节位置重建旋转；手指、轴向扭转为近似，不等同原生 SMPL-H 动捕")
+            if self.t2m_config.backend=="FREE_PROCEDURAL":warnings.append("程序化基础动作，不是神经网络生成或真实动捕")
             total_n = len(seg_plans)
             session=MotionBackendSession(self.t2m_config)
             cache_dir = str(_default_cache_dir(self.t2m_config.cache_dir).resolve())
@@ -946,7 +1012,7 @@ class AsyncT2MTask:
                     return
                 seg_seed = (self.explicit_seed + idx) if self.explicit_seed > 0 else sp.seed
                 prefix = f"阶段 2/2：第 {idx + 1}/{total_n} 段 [{sp.title}] ({sp.duration_sec:.1f}s)"
-                self._set_progress(f"{prefix} — 提交到所选 HY-Motion 后端...")
+                self._set_progress(f"{prefix} — 提交到所选动作后端...")
 
                 def _cb(sub_msg: str, pfx: str = prefix) -> None:
                     self._set_progress(f"{pfx} — {sub_msg}")

@@ -92,12 +92,12 @@ def _poll_t2m_task() -> Optional[float]:
     props.t2m_is_running = False
 
     if task.cancel_event.is_set():
-        props.t2m_status = "已取消本次文字生成真动捕任务。"
+        props.t2m_status = "已取消本次文字生成骨骼动作任务。"
         tag_animation_areas_redraw(context)
         return None
 
     if error or result is None or not result.clips:
-        props.t2m_last_error = error or "未收到有效的 HY-Motion 动作结果。"
+        props.t2m_last_error = error or "未收到有效的动作结果。"
         props.t2m_status = "生成失败，请查看下方错误详情。"
         tag_animation_areas_redraw(context)
         return None
@@ -123,7 +123,8 @@ def _poll_t2m_task() -> Optional[float]:
 
     for clip in result.clips:
         dst = props.stitch_clips.add()
-        dst.name = f"[HY-Motion] {clip.title}"
+        label={"FREE_PROCEDURAL":"程序化 CPU","FREE_MDM":"MDM CPU","FREE_DIP":"DiP CPU","HY_MOTION_LOCAL_BRIDGE":"HY-Motion 本地","HY_MOTION_COMFYUI":"HY-Motion ComfyUI","HY_MOTION_HF_OFFICIAL":"HY-Motion HF","HY_MOTION_MODELSCOPE":"HY-Motion 魔搭","HY_MOTION_CUSTOM":"HY-Motion 独立服务"}.get(clip.backend,"HY-Motion")
+        dst.name = f"[{label}] {clip.title}"
         dst.filepath = clip.filepath
         dst.trim_start = 0
         dst.trim_end = 0
@@ -145,7 +146,7 @@ def _poll_t2m_task() -> Optional[float]:
         target_arm = _find_target_armature(context, meta.get("target_arm_name", ""))
         if target_arm is None:
             props.t2m_status = (
-                f"已生成 {len(result.clips)} 段真动捕并入队 ({result.elapsed_sec}s{cache_note})，"
+                f"已生成 {len(result.clips)} 段骨骼动作并入队 ({result.elapsed_sec}s{cache_note})，"
                 f"但未找到目标骨架，请选中骨架后点下方“一键无缝拼接”。{warn_note}"
             )
             tag_animation_areas_redraw(context)
@@ -182,18 +183,18 @@ def _poll_t2m_task() -> Optional[float]:
                 pass
             seams_str = f"，{len(report.seam_frames)} 个接缝" if report.seam_frames else ""
             msg = (
-                f"电影长动捕完成！生成 {len(result.clips)} 段并无缝拼接共 {report.clips_stitched} 段 → "
+                f"长动作完成！生成 {len(result.clips)} 段并无缝拼接共 {report.clips_stitched} 段 → "
                 f"帧 {report.frame_start}~{report.frame_end}（{report.total_frames} 帧 / {report.bones_animated} 骨骼"
                 f"{seams_str}，总耗时 {result.elapsed_sec}s{cache_note}）{warn_note}"
             )
             props.t2m_status = msg
             props.stitch_status = msg
         except Exception as exc:
-            props.t2m_last_error = f"真动捕已生成并保存至动作库，但自动拼接失败：{exc}"
+            props.t2m_last_error = f"骨骼动作已生成并保存至动作库，但自动拼接失败：{exc}"
             props.t2m_status = "生成完成但自动拼接出错，可在下方拼接队列手动重试。"
     else:
         props.t2m_status = (
-            f"已生成 {len(result.clips)} 段真动捕并存入动作库与队列 ({result.elapsed_sec}s{cache_note})，"
+            f"已生成 {len(result.clips)} 段骨骼动作并存入动作库与队列 ({result.elapsed_sec}s{cache_note})，"
             f"可微调顺序/倍速后点击“一键无缝拼接”。{warn_note}"
         )
 
@@ -216,8 +217,8 @@ def cancel_active_t2m_generation() -> None:
 
 class AI_ANIM_OT_t2m_generate(bpy.types.Operator):
     bl_idname = "ai_anim.t2m_generate"
-    bl_label = "HY-Motion 文字直出真动捕"
-    bl_description = "由 DeepSeek 导演自动拆分剧情并调用 HY-Motion 1.0 云端生成 30fps SMPL-H 真动捕动作，自动缓存并无缝拼接到当前角色"
+    bl_label = "文字生成骨骼动作"
+    bl_description = "使用当前本地或云端动作引擎，生成骨骼动作并保存到素材库与拼接队列"
     bl_options = {"REGISTER"}
 
     def execute(self, context):
@@ -226,7 +227,7 @@ class AI_ANIM_OT_t2m_generate(bpy.types.Operator):
         prefs = get_addon_preferences(context)
 
         if _ACTIVE_T2M_TASK is not None and not _ACTIVE_T2M_TASK.done:
-            self.report({"WARNING"}, "已有文生真动捕任务正在运行，请等待或先取消。")
+            self.report({"WARNING"}, "已有文字骨骼动作任务正在运行，请等待或先取消。")
             return {"CANCELLED"}
 
         if prefs is None:
@@ -250,7 +251,7 @@ class AI_ANIM_OT_t2m_generate(bpy.types.Operator):
             return {"CANCELLED"}
 
         # Direct English mode bypasses the language-model API, not just its token.
-        llm_cfg = None if prefs.t2m_direct_english else prefs.build_llm_config()
+        llm_cfg = None if prefs.t2m_direct_english or t2m_cfg.free_only else prefs.build_llm_config()
         single_mode = props.t2m_mode == "SINGLE_CLIP"
 
         props.t2m_is_running = True
@@ -265,7 +266,7 @@ class AI_ANIM_OT_t2m_generate(bpy.types.Operator):
             default_duration_sec=float(props.t2m_clip_duration),
             max_segments=int(props.t2m_max_segments),
             explicit_seed=int(props.t2m_seed),
-            direct_english=bool(prefs.t2m_direct_english),
+            direct_english=bool(prefs.t2m_direct_english or t2m_cfg.free_only),
             metadata={
                 "auto_stitch": bool(props.t2m_auto_stitch),
                 "append_to_queue": bool(props.t2m_append_to_queue),
@@ -279,20 +280,20 @@ class AI_ANIM_OT_t2m_generate(bpy.types.Operator):
             bpy.app.timers.register(_poll_t2m_task, first_interval=0.15)
 
         tag_animation_areas_redraw(context)
-        self.report({"INFO"}, "已提交 HY-Motion 1.0 后台生成任务，视图可自由操作...")
+        self.report({"INFO"}, "已提交动作生成任务，视图可自由操作...")
         return {"FINISHED"}
 
 
 class AI_ANIM_OT_t2m_cancel(bpy.types.Operator):
     bl_idname = "ai_anim.t2m_cancel"
-    bl_label = "取消文生真动捕"
+    bl_label = "取消文字骨骼动作"
     bl_description = "停止等待当前后端任务；服务器上的任务可能仍需在服务端取消"
 
     def execute(self, context):
         cancel_active_t2m_generation()
         props = context.scene.ai_keyframe_animator
         props.t2m_is_running = False
-        props.t2m_status = "已取消当前文生真动捕任务。"
+        props.t2m_status = "已取消当前文字骨骼动作任务。"
         tag_animation_areas_redraw(context)
         self.report({"INFO"}, props.t2m_status)
         return {"FINISHED"}
@@ -337,13 +338,18 @@ class AI_ANIM_OT_fill_t2m_example(bpy.types.Operator):
             ("MARTIAL_ARTS", "武术走近+旋踢+抱拳", ""),
             ("SINGLE_FLARE", "单段托马斯全旋", ""),
             ("SINGLE_DANCE", "单段律动街舞", ""),
+            ("FREE_SEQUENCE", "走路/转身/挥手", ""),
+            ("SINGLE_FREE_SQUAT", "下蹲", ""),
+            ("SINGLE_MDM_RAISE", "英文抬手", ""),
+            ("MDM_SEQUENCE", "英文长动作", ""),
         ],
         default="STREET_FLARE_PUNCH",
     )
 
     def execute(self, context):
         props = context.scene.ai_keyframe_animator
-        props.t2m_prompt = T2M_STORY_EXAMPLES.get(self.preset_key, T2M_STORY_EXAMPLES["STREET_FLARE_PUNCH"])
+        local_examples={"FREE_SEQUENCE":"走路\n转身\n挥手","SINGLE_FREE_SQUAT":"下蹲","SINGLE_MDM_RAISE":"A person slowly raises both arms.","MDM_SEQUENCE":"A person walks forward.\nA person turns around.\nA person waves with the right hand."}
+        props.t2m_prompt = local_examples.get(self.preset_key, T2M_STORY_EXAMPLES.get(self.preset_key, T2M_STORY_EXAMPLES["STREET_FLARE_PUNCH"]))
         if self.preset_key.startswith("SINGLE_"):
             props.t2m_mode = "SINGLE_CLIP"
         else:

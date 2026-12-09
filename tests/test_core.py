@@ -42,7 +42,7 @@ class CoreTests(unittest.TestCase):
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
         try:
             with tempfile.TemporaryDirectory() as td:
-                c=t2m.T2MConfig(base_url=f"http://127.0.0.1:{server.server_port}",backend=backend.BRIDGE,cache_dir=td,timeout=60,auth_token="TEST_ONLY")
+                c=t2m.T2MConfig(base_url=f"http://127.0.0.1:{server.server_port}",backend=backend.BRIDGE,cache_dir=td,timeout=60,auth_token="TEST_ONLY",free_only=True)
                 self.assertEqual(t2m.resolve_t2m_token("TEST_ONLY",backend.BRIDGE),"")
                 clip=t2m.generate_hymotion_clip(c,"A person walks.",2.,123)
                 self.assertEqual(clip.frame_count,2)

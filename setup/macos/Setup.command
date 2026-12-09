@@ -1,13 +1,13 @@
 #!/bin/bash
-# AI Keyframe Animator 4.2.0, macOS. Run in Terminal after extracting the entire archive.
+# AI Keyframe Animator 4.2.2, macOS. Run in Terminal after extracting the entire archive.
 set -euo pipefail
 SOURCE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$HOME/Library/Application Support/AIKeyframeAnimator"
-ADDON="ai_keyframe_animator-4.2.0-blender42plus.zip"
-LEGACY="ai_keyframe_animator-4.2.0-legacy36_41.zip"
+ADDON="ai_keyframe_animator-4.2.2-blender42plus.zip"
+LEGACY="ai_keyframe_animator-4.2.2-legacy36_41.zip"
 mkdir -p "$ROOT/runtime"
 if [ "$SOURCE" != "$ROOT" ]; then
-  for f in Setup.command StartBackend.command "$ADDON" "$LEGACY" README.md README_zh.md USER_GUIDE_zh.md USER_GUIDE_en.md PUBLISH_zh.md PUBLISH_en.md; do cp "$SOURCE/$f" "$ROOT/$f"; done
+  for f in Setup.command StartBackend.command "$ADDON" "$LEGACY" README.md README_zh.md USER_GUIDE_zh.md USER_GUIDE_en.md PUBLISH_zh.md PUBLISH_en.md FREE_CPU_zh.md FREE_CPU_en.md; do cp "$SOURCE/$f" "$ROOT/$f"; done
   cp -R "$SOURCE/runtime/." "$ROOT/runtime/"
 fi
 chmod u+x "$ROOT/Setup.command" "$ROOT/StartBackend.command"
@@ -28,7 +28,7 @@ detect() {
   /usr/sbin/sysctl -n hw.memsize 2>/dev/null | awk '{printf "Unified/system RAM: %.1f GB\n",$1/1073741824}'
   df -h "$ROOT"
   "$B" --version | sed -n '1p'
-  echo "Profile: $(readcfg profile). Apple Silicon/Intel Mac: cloud is the recommended first test."
+  echo "Profile: $(readcfg profile). Apple Silicon/Intel Mac: start with free procedural CPU; MDM/DiP manual setup; local HY-Motion/ComfyUI experimental."
 }
 install_addon() {
   if pgrep -x Blender >/dev/null || pgrep -x blender >/dev/null; then echo "Save and quit all Blender windows first."; return 1; fi
@@ -113,8 +113,8 @@ comfy_existing() {
 # Persist a profile only if missing; don't reset an existing local backend.
 if [ ! -f "$ROOT/setup.json" ];then profile blender "$B";fi
 while true;do
-  printf '\nAI Keyframe Animator 4.2.0 — macOS setup\n'
-  printf '%s\n' "1 Hardware/status" "2 Cloud HY-Motion" "3 FlowHMR upstream / browser video demo" "4 Experimental official CPU (Apple Silicon)" "5 Experimental integration into existing ComfyUI" "6 Install/update Blender add-on" "7 Start local backend" "8 Change model storage directory" "9 Select another Blender" "0 Exit"
+  printf '\nAI Keyframe Animator 4.2.2 — macOS setup\n'
+  printf '%s\n' "1 Hardware/status" "2 Cloud HY-Motion" "3 FlowHMR upstream / browser video demo" "4 Experimental official CPU (Apple Silicon)" "5 Experimental integration into existing ComfyUI" "6 Install/update Blender add-on" "7 Start local backend" "8 Change model storage directory" "9 Select another Blender" "10 Free procedural CPU (no extra dependencies)" "0 Exit"
   printf "Choice (Enter = quick setup using current profile): "
   IFS= read -r opt || exit 0
   case "$opt" in
@@ -122,12 +122,13 @@ while true;do
     1) detect;;
     2) cloud || echo "Profile update failed";;
     3) /usr/bin/open "https://github.com/flowhmr/flowhmr"; echo "Use the upstream hosted demo (upload only videos you consent to send), export FBX, import into motion queue. No native Windows desktop MCP on Mac.";;
-    4) official_cpu || echo "CPU setup incomplete; cloud remains available.";;
-    5) comfy_existing || echo "ComfyUI setup incomplete; cloud remains available.";;
+    4) official_cpu || echo "CPU setup incomplete; free procedural CPU remains available.";;
+    5) comfy_existing || echo "ComfyUI setup incomplete; free procedural CPU remains available.";;
     6) install_addon || echo "Installation incomplete";;
     7) /usr/bin/open -a Terminal "$ROOT/StartBackend.command";;
     8) printf "Absolute folder: ";IFS= read -r d; if [[ "$d" == /* ]];then mkdir -p "$d" && profile data_root "$d";else echo "Absolute path required";fi;;
     9) printf "Blender.app or executable path: ";IFS= read -r d;case "$d" in *.app) d="$d/Contents/MacOS/Blender";;esac;if [ -x "$d" ];then B="$d";profile blender "$B";else echo "Not executable";fi;;
+    10) profile profile Free-CPU backend FREE_PROCEDURAL base_url ""; echo "See FREE_CPU_zh.md for MDM/DiP.";;
     0) exit 0;;
     *) echo "Unknown choice";;
   esac

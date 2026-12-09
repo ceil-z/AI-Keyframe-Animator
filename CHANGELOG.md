@@ -1,3 +1,16 @@
+# 4.2.2 Unified Motion Studio Preview
+
+- Preserve all eight text-motion backends and FlowHMR, motion/prop workflows, local runtimes and cross-platform installers.
+- Allow loopback-only official HY-Motion and ComfyUI under text-motion fee lock; force direct English, skip director and block fallback.
+- Recognize all eight setup profiles; never silently unlock remote access or grant trust to model code.
+- Add regression tests for local locked routes and profile switching.
+
+# 4.2.1 Free CPU Preview
+
+- Local procedural CPU, MDM 50-step and DiP 10-step adapters; default text-motion fee lock.
+- Offline worker, cancellation, timeout, source labels, direct prompts, 30fps conversion.
+- Experimental: separate upstream weights/dependencies; true model inference and Blender runtime not verified.
+
 # Changelog
 
 ## 4.2.0 — integration preview

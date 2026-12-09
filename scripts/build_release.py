@@ -34,6 +34,8 @@ def build():
             for p in walk(ADDON):
                 if legacy and p.name=="blender_manifest.toml":continue
                 put(z,p,prefix+p.relative_to(ADDON).as_posix())
+            put(z,ROOT/"docs"/"FREE_CPU_zh.md",prefix+"FREE_CPU_zh.md")
+            put(z,ROOT/"docs"/"FREE_CPU_en.md",prefix+"FREE_CPU_en.md")
             put(z,ROOT/"LICENSE",prefix+"LICENSE")
             put(z,ROOT/"THIRD_PARTY_NOTICES.md",prefix+"THIRD_PARTY_NOTICES.md")
     release_files=[DIST/EXT,DIST/LEG]
@@ -47,10 +49,11 @@ def build():
                 body=(ROOT/name).read_text(encoding="utf-8")
                 body=body.replace("(docs/USER_GUIDE_zh.md)","(USER_GUIDE_zh.md)").replace("(docs/USER_GUIDE_en.md)","(USER_GUIDE_en.md)")
                 body=body.replace("(docs/PUBLISH_zh.md)","(PUBLISH_zh.md)").replace("(docs/PUBLISH_en.md)","(PUBLISH_en.md)")
+                body=body.replace("(docs/FREE_CPU_zh.md)","(FREE_CPU_zh.md)").replace("(docs/FREE_CPU_en.md)","(FREE_CPU_en.md)")
                 data=body.encode("utf-8");check(name,data);add(z,name,data)
             for name in ("LICENSE","THIRD_PARTY_NOTICES.md","CHANGELOG.md","VALIDATION.md","RELEASE_NOTES.md","SECURITY.md"):
                 put(z,ROOT/name)
-            for name in ("USER_GUIDE_zh.md","USER_GUIDE_en.md","PUBLISH_zh.md","PUBLISH_en.md"):
+            for name in ("USER_GUIDE_zh.md","USER_GUIDE_en.md","PUBLISH_zh.md","PUBLISH_en.md","FREE_CPU_zh.md","FREE_CPU_en.md"):
                 put(z,ROOT/"docs"/name,name)
         release_files.append(out)
     studio=DIST/f"AI_Motion_Studio-{VERSION}-ModelScope-Deploy.zip"
@@ -65,7 +68,7 @@ def build():
             for n in z.namelist():
                 if n.endswith((".py",".toml",".ps1",".cmd",".md",".command")):check(n,z.read(n))
         print(p.name,p.stat().st_size)
-    for name in ("USER_GUIDE_zh.md","USER_GUIDE_en.md"):
+    for name in ("USER_GUIDE_zh.md","USER_GUIDE_en.md","FREE_CPU_zh.md","FREE_CPU_en.md"):
         data=(ROOT/"docs"/name).read_bytes()
         check(name,data)
         (DIST/name).write_bytes(data)

@@ -1,4 +1,7 @@
-# AI Keyframe Animator 4.2.0｜完整中文安装与使用手册
+# AI Keyframe Animator 4.2.2｜完整中文安装与使用手册
+
+> **4.2.2：统一多后端预览版。** 新用户默认程序化 CPU，并开启文字动作免费锁定。八种后端全部保留；锁定允许程序化、MDM、DiP、本机 HY-Motion 桥接及 ComfyUI（仅 HTTP loopback），强制英文直出（程序化支持中文），禁用导演 API 和远程备用。云端/自定义服务须用户手动解锁；应用安装配置不自动解锁。独立服务内部是否访问云端仍由用户负责。MDM/DiP 和所有本地神经模型均需单独准备依赖与权重，真实推理仍待验证。 [免费 CPU 指南](FREE_CPU_zh.md)。
+
 
 **跨平台预览版 · Unified Motion Studio**
 
@@ -12,7 +15,7 @@
 - 拼接模式：智能无缝拼接（默认）、动力学无损过渡桥、相位匹配交叉淡入淡出。支持接缝支撑脚锁定、自动相位匹配、根骨连续性；实际效果取决于素材和骨架。
 - 素材库与长队列可独立折叠、搜索、调整行数；队列无固定段数上限（内存和时间轴仍有限）。垃圾桶默认仅移出列表；可恢复移动源文件，当前打开工程引用受保护，不能检查其他未打开的工程。
 - 拼接工程可保存/恢复、导入导出 `.aistitch.json`。成功仅生成一份正式存档；失败保留待生成记录；旧 Action 保留。JSON 仅保存引用，源文件仍须保留。裁头裁尾至少保留两个源帧；修改后重新生成。
-- 普通电脑：可使用 HF 官方云端或自行部署的魔搭创空间。后者是独立 Gradio 服务，不是魔搭账号 Token 直接调用；填写实际运行 HTTPS 根地址、独立密钥、匹配的模型并测试。部署 ZIP：`AI_Motion_Studio-4.2.0-ModelScope-Deploy.zip`。也可使用 GPU Notebook 手工导出动作。
+- 普通电脑：优先使用程序化 CPU 或尝试 MDM/DiP，另可手动解锁 HF 官方云端或自行部署的魔搭创空间。后者是独立 Gradio 服务，不是魔搭账号 Token 直接调用；填写实际运行 HTTPS 根地址、独立密钥、匹配的模型并测试。部署 ZIP：`AI_Motion_Studio-4.2.2-ModelScope-Deploy.zip`。也可使用 GPU Notebook 手工导出动作。
 - HF 配额耗尽时可主动配置魔搭、本机官方或 ComfyUI 为备用；默认关闭，未确认的网络错误不触发备用。启用英文直出可省去 LLM 导演请求。相同生成参数的有效缓存可复用。魔搭亦有额度/费用限制，不承诺无限免费生成。
 - 安装向导仍用于原有 Windows/macOS 本地和 HF 配置；魔搭由插件后端中心手动填写。已有配置应用后请核对当前后端，旧独立服务地址/密钥需重新确认，HF 密钥不会自动用于其他服务。
 
@@ -51,11 +54,11 @@
 
 | Release 文件 | 用途 |
 |---|---|
-| `AI_Keyframe_Animator-4.2.0-Windows-Setup.zip` | Windows 完整配置向导，含两类 Blender 插件 ZIP |
-| `AI_Keyframe_Animator-4.2.0-macOS-Setup.zip` | macOS 完整配置向导，含两类 Blender 插件 ZIP |
-| `ai_keyframe_animator-4.2.0-blender42plus.zip` | Blender 4.2+ 扩展 |
-| `ai_keyframe_animator-4.2.0-legacy36_41.zip` | Blender 3.6–4.1 传统插件，实验性 |
-| `AI_Motion_Studio-4.2.0-ModelScope-Deploy.zip` | 魔搭独立创空间 / Notebook 部署文件 |
+| `AI_Keyframe_Animator-4.2.2-Windows-Setup.zip` | Windows 完整配置向导，含两类 Blender 插件 ZIP |
+| `AI_Keyframe_Animator-4.2.2-macOS-Setup.zip` | macOS 完整配置向导，含两类 Blender 插件 ZIP |
+| `ai_keyframe_animator-4.2.2-blender42plus.zip` | Blender 4.2+ 扩展 |
+| `ai_keyframe_animator-4.2.2-legacy36_41.zip` | Blender 3.6–4.1 传统插件，实验性 |
+| `AI_Motion_Studio-4.2.2-ModelScope-Deploy.zip` | 魔搭独立创空间 / Notebook 部署文件 |
 | `SHA256SUMS.txt` | Release 文件完整性校验 |
 
 不要将外层 Setup ZIP 直接作为 Blender 扩展安装。先完整解压。两个 Setup 包均有中英文 README、完整手册及许可证。已配置后端的用户可只安装内层插件 ZIP。
@@ -69,7 +72,7 @@
 ### 快速安装
 
 1. 保存并退出全部 Blender 窗口。解压 Windows Setup ZIP，双击 `Setup.cmd`。
-2. 回车（选项 11）进入快速配置：检测硬件、保留现有后端（首次默认云端）、询问是否安装或复用 FlowHMR、识别 Blender 版本并安装合适的内层 ZIP。
+2. 回车（选项 11）进入快速配置：检测硬件、保留现有后端（首次默认程序化 CPU）、询问是否安装或复用 FlowHMR、识别 Blender 版本并安装合适的内层 ZIP。
 3. 确认目标 Blender；找不到时输入 blender.exe 完整路径。可用 12 改选其他版本。
 4. FlowHMR 已有程序时输入其 exe 路径，不必重新下载。没有时向导尝试从指定上游 Release 下载并解压；下载失败可自行下载后指定。
 5. 启动 Blender，按 N → AI 动画 → 后端中心，填写本人 API 凭据并测试服务。
@@ -102,7 +105,7 @@ CPU/XPU 手指精修及特定显卡兼容情况以实际安装的 FlowHMR 版本
 
 ### Windows 本地文字动作
 
-选项 4/5/6 会按确认提示下载相应依赖或权重；默认云端配置不会因此自动下载全部模型。先用 1 查看硬件和磁盘，必要时用 10 指定其他存储盘。官方模式建议预留至少约 60 GB，ComfyUI 模式约 50 GB 以上，FlowHMR 另计；实际空间随权重及依赖变化。
+选项 4/5/6 会按确认提示下载相应依赖或权重；默认程序化 CPU 配置不会因此自动下载全部模型。先用 1 查看硬件和磁盘，必要时用 10 指定其他存储盘。官方模式建议预留至少约 60 GB，ComfyUI 模式约 50 GB 以上，FlowHMR 另计；实际空间随权重及依赖变化。
 
 - 4：确认 NVIDIA CUDA；安装/复用 Python 3.10、Git、Git LFS、隔离 venv、匹配的 PyTorch 及官方权重，默认 Lite，可明确选择 Standard。RTX 50 系列的新 PyTorch 组合仍属实验。
 - 5：官方 CPU 实验，完整编码器对 RAM 要求高，不保证 32 GB 可用或速度合适。
@@ -114,7 +117,7 @@ CPU/XPU 手指精修及特定显卡兼容情况以实际安装的 FlowHMR 版本
 
 ### 快速安装
 
-安装适合 Intel 或 Apple Silicon 的 Blender，保存工程并退出。完整解压 macOS Setup ZIP，双击 `Setup.command`；若未被识别为可执行文件，可在 Terminal 进入解压目录，执行 `bash ./Setup.command`，无需关闭 Gatekeeper。向导查找 `/Applications/Blender.app` 或用户 Applications，也可输入其他 .app 或可执行文件完整路径。回车执行当前配置的快速安装；新用户默认云端。
+安装适合 Intel 或 Apple Silicon 的 Blender，保存工程并退出。完整解压 macOS Setup ZIP，双击 `Setup.command`；若未被识别为可执行文件，可在 Terminal 进入解压目录，执行 `bash ./Setup.command`，无需关闭 Gatekeeper。向导查找 `/Applications/Blender.app` 或用户 Applications，也可输入其他 .app 或可执行文件完整路径。回车执行当前配置的快速安装；新用户默认程序化 CPU。
 
 | 菜单 | 作用 |
 |---|---|
@@ -142,8 +145,8 @@ FlowHMR-Windows 的 EXE 不可在 macOS 原生运行。使用 [FlowHMR 上游项
 
 ## 05 手动安装及升级
 
-- Blender 4.2+：编辑 → 偏好设置 → 获取扩展 → 右上菜单 → 从磁盘安装，选 `ai_keyframe_animator-4.2.0-blender42plus.zip`。
-- Blender 3.6–4.1：编辑 → 偏好设置 → 插件 → 安装，选 `ai_keyframe_animator-4.2.0-legacy36_41.zip`，启用插件。
+- Blender 4.2+：编辑 → 偏好设置 → 获取扩展 → 右上菜单 → 从磁盘安装，选 `ai_keyframe_animator-4.2.2-blender42plus.zip`。
+- Blender 3.6–4.1：编辑 → 偏好设置 → 插件 → 安装，选 `ai_keyframe_animator-4.2.2-legacy36_41.zip`，启用插件。
 - Linux：采用上述相应 ZIP，手动启动兼容后端并填写地址。
 - 更新前关闭 Blender，备份工程与偏好，确保旧 Legacy 和 Extension 不同时启用；新版沿用原 ID。配置向导只修改对应后端配置，不覆盖 LLM Key。手装 ZIP 不自动安装第三方模型或程序。
 - 更换 Blender 后应在向导中选定实际版本并重新验证；卸载插件不等于删除模型、运行环境或缓存。需要清理时先备份并确认目录用途，不要误删其他 ComfyUI 或 FlowHMR 工程。
@@ -156,8 +159,8 @@ FlowHMR-Windows 的 EXE 不可在 macOS 原生运行。使用 [FlowHMR 上游项
 | Windows NVIDIA 6–16 GB | 云端或 ComfyUI Lite 实验 |
 | Windows NVIDIA 24 GB | 官方 Lite 试用 |
 | Windows NVIDIA 26 GB+ | 官方 Standard 或 Lite |
-| Intel Arc / AMD | 云端优先；Windows ComfyUI XPU/ROCm 实验 |
-| Apple Silicon Mac | 云端优先；CPU / 已有 ComfyUI MPS 实验 |
+| Intel Arc / AMD | 免费程序化 CPU 优先；Windows ComfyUI XPU/ROCm 实验 |
+| Apple Silicon Mac | 免费程序化 CPU 优先；CPU / 已有 ComfyUI MPS 实验 |
 | Intel Mac | 云端或外部兼容后端 |
 
 官方完整模型的参考显存门槛不含可选提示词优化模块。共享内存不等于独立显存。真实峰值内存、速度及算子兼容性未验证。DeepSeek 文本导演可一直使用云端，不需要本地安装；混元本地编码器不能用 DeepSeek API 直接替代。HF Token 也不等于无限免费。只有本地混元推理免 HF 云端 GPU 配额，DeepSeek 等远程调用仍有费用和服务限制。

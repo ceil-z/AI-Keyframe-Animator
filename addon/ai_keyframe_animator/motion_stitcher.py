@@ -458,7 +458,9 @@ def scan_motion_library(folder_path: str) -> List[Dict[str, Any]]:
                         title = mt.group(1).strip()
                 except Exception:
                     pass
-                label = f"[HY-Motion] {title}"
+                engine = {"free_procedural_":"程序化 CPU","free_mdm_":"MDM CPU","free_dip_":"DiP CPU"}
+                tag=next((v for k,v in engine.items() if p.name.startswith(k)),"HY-Motion")
+                label = f"[{tag}] {title}"
                 priority = 0
             elif p.name.lower().startswith("flowhmr_") and p.suffix.lower() == ".fbx":
                 label = f"[FlowHMR-MCP] {p.stem[8:36]}"

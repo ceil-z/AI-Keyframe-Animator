@@ -17,7 +17,7 @@ from __future__ import annotations
 bl_info = {
     "name": "AI Keyframe Animator",
     "author": "AI Keyframe Animator Contributors",
-    "version": (4, 2, 0),
+    "version": (4, 2, 2),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > AI 动画",
     "description": "Video/text motion, motion stitching and rigid prop interaction",

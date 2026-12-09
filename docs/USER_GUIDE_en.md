@@ -1,4 +1,7 @@
-# AI Keyframe Animator 4.2.0 — Complete Installation and User Guide
+# AI Keyframe Animator 4.2.2 — Complete Installation and User Guide
+
+> **4.2.2: unified multi-backend preview.** New users default to procedural CPU and the text-motion no-cloud-cost lock. All eight backends remain available. The lock permits procedural CPU, MDM, DiP and loopback-only local HY-Motion/ComfyUI; it skips the director API, uses direct English prompts (procedural supports Chinese) and blocks remote fallbacks. Cloud/custom service use requires explicit manual unlocking; applying setup profiles never unlocks access. Independent services may themselves contact external providers. All neural models require separate dependencies and weights; real inference remains unverified. [CPU guide](FREE_CPU_en.md).
+
 
 **Cross-platform preview · Unified Motion Studio**
 
@@ -7,12 +10,12 @@ This guide covers the 4.2.0 Windows and macOS online setup packages and both Ble
 > This is a preview, not a complete offline installer. Windows/macOS installation, all Blender versions, and real model inference have not been validated end to end. Use a test project first. Blender, third-party executables, model weights, licensed body models, and personal API credentials are not bundled.
 
 
-## New in 4.2.0: smart stitching and ModelScope
+## Previous release: 4.2.0: smart stitching and ModelScope
 
 - Smart stitching (default), dynamics-aware bridge and phase-matched crossfade; seam contact correction, phase matching and root-motion continuity. Results depend on the rig and motion.
 - Collapsible, searchable library and long queue with adjustable row count; no fixed clip-count cap, subject to memory and timeline limits. Remove entries or recoverably move source files; protection checks open scenes only.
 - Save/restore and import/export editable `.aistitch.json` recipes. One archive per successful bake; pending archive retained on failure; previous Actions retained. Recipes reference source files. Trimming must retain at least two source frames; regenerate to see changes.
-- CPU-only computers can use HF cloud or a separately deployed ModelScope Studio. Configure the actual HTTPS Gradio root, dedicated access key and matching model, then test. Download `AI_Motion_Studio-4.2.0-ModelScope-Deploy.zip` for deployment or GPU Notebook export. A ModelScope account token alone is not a motion inference API.
+- CPU-only computers can use HF cloud or a separately deployed ModelScope Studio. Configure the actual HTTPS Gradio root, dedicated access key and matching model, then test. Download `AI_Motion_Studio-4.2.2-ModelScope-Deploy.zip` for deployment or GPU Notebook export. A ModelScope account token alone is not a motion inference API.
 - Optional fallback on explicit HF quota exhaustion to an authorized ModelScope/local bridge/ComfyUI service; disabled by default, no fallback on uncertain network failure. Direct English prompts can skip the LLM director; valid matching cached motion is reused. ModelScope has its own quotas and possible costs; unlimited free inference is not promised.
 - The existing Windows/macOS wizard handles HF and local setup. Configure ModelScope manually in Blender's Backend Center. Recheck the selected backend and any legacy custom URL/key after applying a profile. HF keys are not reused for other backends.
 
@@ -51,11 +54,11 @@ Workflow: import a skinned character and select its Armature; generate or import
 
 | Release asset | Purpose |
 |---|---|
-| `AI_Keyframe_Animator-4.2.0-Windows-Setup.zip` | Windows configuration wizard with both Blender archives |
-| `AI_Keyframe_Animator-4.2.0-macOS-Setup.zip` | macOS configuration wizard with both Blender archives |
-| `ai_keyframe_animator-4.2.0-blender42plus.zip` | Blender 4.2+ extension |
-| `ai_keyframe_animator-4.2.0-legacy36_41.zip` | Blender 3.6–4.1 legacy add-on, experimental |
-| `AI_Motion_Studio-4.2.0-ModelScope-Deploy.zip` | ModelScope Studio / Notebook deployment files |
+| `AI_Keyframe_Animator-4.2.2-Windows-Setup.zip` | Windows configuration wizard with both Blender archives |
+| `AI_Keyframe_Animator-4.2.2-macOS-Setup.zip` | macOS configuration wizard with both Blender archives |
+| `ai_keyframe_animator-4.2.2-blender42plus.zip` | Blender 4.2+ extension |
+| `ai_keyframe_animator-4.2.2-legacy36_41.zip` | Blender 3.6–4.1 legacy add-on, experimental |
+| `AI_Motion_Studio-4.2.2-ModelScope-Deploy.zip` | ModelScope Studio / Notebook deployment files |
 | `SHA256SUMS.txt` | Integrity checksums for release assets |
 
 Extract the entire Setup ZIP; do not install the outer archive as a Blender extension. Both Setup packages include English and Chinese README files, complete guides and license notices. If you already have the required backends, install only the appropriate inner add-on archive.
@@ -102,19 +105,19 @@ CPU/XPU finger refinement and accelerator support depend on the installed FlowHM
 
 ### Local text-to-motion on Windows
 
-Options 4, 5 and 6 download the selected dependencies and models only after confirmation. The default cloud profile does not require all model downloads. Check hardware and disk with option 1; choose another storage location with option 10 if needed. Budget roughly 60 GB or more for the official environment and about 50 GB or more for ComfyUI, plus FlowHMR storage. Actual requirements vary.
+Options 4, 5 and 6 download the selected dependencies and models only after confirmation. The default procedural CPU profile does not require all model downloads. Check hardware and disk with option 1; choose another storage location with option 10 if needed. Budget roughly 60 GB or more for the official environment and about 50 GB or more for ComfyUI, plus FlowHMR storage. Actual requirements vary.
 
 - Option 4: NVIDIA CUDA. Install/reuse Python 3.10, Git, Git LFS, an isolated virtual environment, suitable PyTorch wheels and official weights. Lite is the default; Standard can be selected explicitly. Newer PyTorch combinations for RTX 50-series cards remain experimental.
 - Option 5: official CPU experiment. Full encoders can require substantial RAM; successful inference or usable performance on a 32 GB system is not guaranteed.
 - Option 6: reuse a standard ComfyUI Windows portable installation or fetch the appropriate portable release, then install HY-Motion nodes, the GGUF encoder and this project's output node. Intel XPU, AMD, NVIDIA and CPU support depend on the actual runtime. Back up other ComfyUI projects before modifying their environment.
 
-After setup succeeds, use option 7 to apply the profile and option 8 or `StartBackend.cmd` to launch the backend. Blender can also launch it from Backend Center. Connection tests inspect service interfaces, nodes or weights; generate a real short clip to validate inference. If local setup fails, select option 2 and then 7 to return to cloud mode explicitly. No automatic cloud fallback uploads your prompts.
+After setup succeeds, use option 7 to apply the profile and option 8 or `StartBackend.cmd` to launch the backend. Blender can also launch it from Backend Center. Connection tests inspect service interfaces, nodes or weights; generate a real short clip to validate inference. If local setup fails, keep local procedural CPU or explicitly select option 2 then 7 and manually unlock in Blender after checking costs. No automatic cloud fallback uploads your prompts.
 
 ## 04 macOS installation and configuration
 
 ### Quick installation
 
-Install Blender for your Intel or Apple Silicon machine, save projects and quit Blender. Extract the macOS Setup ZIP and double-click `Setup.command`. If it is not recognized as executable, open Terminal in the extracted directory and run `bash ./Setup.command`; there is no need to disable Gatekeeper. The wizard checks `/Applications/Blender.app` and your user Applications directory, or accepts the full path to another `.app` or executable. Press Enter for quick installation using the current profile; new users default to cloud.
+Install Blender for your Intel or Apple Silicon machine, save projects and quit Blender. Extract the macOS Setup ZIP and double-click `Setup.command`. If it is not recognized as executable, open Terminal in the extracted directory and run `bash ./Setup.command`; there is no need to disable Gatekeeper. The wizard checks `/Applications/Blender.app` and your user Applications directory, or accepts the full path to another `.app` or executable. Press Enter for quick installation using the current profile; new users default to procedural CPU.
 
 | Menu | Meaning |
 |---|---|
@@ -140,12 +143,12 @@ FlowHMR-Windows is not a native macOS executable. Use the browser demo linked fr
 
 Before selecting option 4, install Python 3.10, Git and Git LFS. The wizard creates a virtual environment and downloads official Lite weights plus the full local encoders. This path explicitly uses CPU, not automatic MPS acceleration; the managed CPU route is not offered for Intel Mac.
 
-Option 5 requires an existing isolated ComfyUI source installation and its Python environment. Specify its directory, confirm installation of nodes and weights, and choose forced CPU or ComfyUI's detected accelerator. Real MPS operator compatibility must be tested. After setup, use 6 to apply and 7 to launch, or run `StartBackend.command`. To return to cloud, use 2 and 6. Avoid large model downloads before evaluating whether your hardware is suitable.
+Option 5 requires an existing isolated ComfyUI source installation and its Python environment. Specify its directory, confirm installation of nodes and weights, and choose forced CPU or ComfyUI's detected accelerator. Real MPS operator compatibility must be tested. After setup, use 6 to apply and 7 to launch, or run `StartBackend.command`. To return to cloud, use 2 and 6, then explicitly unlock in Blender after checking costs. Avoid large model downloads before evaluating whether your hardware is suitable.
 
 ## 05 Manual installation and upgrades
 
-- Blender 4.2+: Edit → Preferences → Get Extensions → menu → Install from Disk. Select `ai_keyframe_animator-4.2.0-blender42plus.zip`.
-- Blender 3.6–4.1: Edit → Preferences → Add-ons → Install, select `ai_keyframe_animator-4.2.0-legacy36_41.zip` and enable the add-on.
+- Blender 4.2+: Edit → Preferences → Get Extensions → menu → Install from Disk. Select `ai_keyframe_animator-4.2.2-blender42plus.zip`.
+- Blender 3.6–4.1: Edit → Preferences → Add-ons → Install, select `ai_keyframe_animator-4.2.2-legacy36_41.zip` and enable the add-on.
 - Linux: use the relevant archive above, start a compatible backend manually and configure its address.
 - Before upgrading, quit Blender and back up projects and preferences. Do not enable legacy and extension copies simultaneously; the project retains its original ID. Applying the setup profile changes backend settings but not the existing LLM key. Manual ZIP installation does not provision external programs or models.
 - After switching Blender versions, select the actual executable in setup and retest. Uninstalling the add-on does not remove model files, runtimes or caches. Back up and identify the directories before cleaning them; do not delete unrelated ComfyUI or FlowHMR projects.
@@ -154,12 +157,12 @@ Option 5 requires an existing isolated ComfyUI source installation and its Pytho
 
 | Hardware | Suggested text-to-motion backend |
 |---|---|
-| CPU / integrated graphics / limited RAM | HF cloud first; CPU experiments for evaluation only |
+| CPU / integrated graphics / limited RAM | Procedural CPU first; MDM/DiP CPU experimental; cloud optional |
 | Windows NVIDIA 6–16 GB | Cloud or experimental ComfyUI Lite |
 | Windows NVIDIA 24 GB | Evaluate official Lite |
 | Windows NVIDIA 26 GB+ | Evaluate official Standard or Lite |
 | Intel Arc / AMD | Cloud first; experimental Windows ComfyUI XPU/ROCm |
-| Apple Silicon | Cloud first; experimental CPU / existing ComfyUI MPS |
+| Apple Silicon | Procedural CPU; experimental MDM/DiP / existing ComfyUI MPS |
 | Intel Mac | Cloud or externally validated service |
 
 The full official model's reference VRAM requirements exclude optional prompt engineering. Shared system memory is not dedicated VRAM. Peak memory, runtime and operator compatibility are not validated here. DeepSeek may remain a cloud service; it does not replace HY-Motion's internal local encoders. An HF token does not grant unlimited free compute. Local HY-Motion avoids HF cloud GPU quotas, but remote DeepSeek and other services still have fees and limits.

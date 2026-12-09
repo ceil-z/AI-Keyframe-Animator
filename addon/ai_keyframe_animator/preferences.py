@@ -16,11 +16,13 @@ from bpy.props import (
 )
 
 from .compat import check_online_access_allowed, is_local_url
+from .free_motion import FREE_BACKENDS, MODEL_BACKENDS
 from .flowhmr_client import FlowHMRConfig
 from .llm_client import LLMConfig, resolve_api_key
 from .presets import PROVIDER_PRESETS, get_provider_enum_items
 from .t2m_client import (
     T2M_PROVIDER_PRESETS,
+    LOCK_ALLOWED_BACKENDS,
     T2MConfig,
     get_t2m_provider_enum_items,
     resolve_t2m_token,
@@ -49,8 +51,33 @@ def _on_t2m_provider_update(self, _context) -> None:
 
 
 def draw_t2m_settings(layout,prefs):
+    layout.prop(prefs,"t2m_free_only",text="零云端费用锁定（文字动作）",icon="LOCKED" if prefs.t2m_free_only else "UNLOCKED")
     layout.prop(prefs,"t2m_provider",text="引擎")
     provider=prefs.t2m_provider
+    if prefs.t2m_free_only and provider not in LOCK_ALLOWED_BACKENDS:
+        layout.label(text="远程后端已锁定；确认费用后才可手动解锁。",icon="ERROR")
+        return
+    if not prefs.t2m_free_only and provider not in LOCK_ALLOWED_BACKENDS:
+        layout.label(text="远程服务可能收费，先确认配额和计费。",icon="ERROR")
+    if provider in FREE_BACKENDS:
+        if provider in MODEL_BACKENDS:
+            layout.label(text="仅本机模型；需先安装独立环境（实验性）。",icon="INFO")
+            layout.prop(prefs,"t2m_cpu_python")
+            layout.prop(prefs,"t2m_cpu_repo")
+            layout.prop(prefs,"t2m_cpu_dip_model" if provider=="FREE_DIP" else "t2m_cpu_mdm_model")
+            layout.prop(prefs,"t2m_cpu_trusted")
+            layout.prop(prefs,"t2m_cpu_threads")
+            layout.prop(prefs,"t2m_local_timeout")
+            layout.prop(prefs,"t2m_cfg_scale",text="CFG")
+            layout.label(text="英文提示词，每行一段；免导演 API。",icon="INFO")
+            layout.label(text="单段 ≤9.8秒；DiP 至少2秒。",icon="INFO")
+        else:
+            layout.label(text="无需模型/Token。中文或英文基本动作。",icon="INFO")
+            layout.label(text="例如：走路、转身、挥手、下蹲。",icon="INFO")
+            layout.label(text="程序化模板，不是 AI 动捕。",icon="INFO")
+        layout.prop(prefs,"t2m_cache_dir",text="保存库")
+        layout.operator("ai_anim.test_t2m_connection",text="检查本地配置",icon="CHECKMARK").test_backup=False
+        return
     if provider=="HY_MOTION_HF_OFFICIAL":
         layout.prop(prefs,"t2m_auth_token",text="本人 HF Token")
         layout.prop(prefs,"t2m_fallback_backend")
@@ -79,7 +106,11 @@ def draw_t2m_settings(layout,prefs):
         layout.label(text="需先安装模型并启动本机服务。",icon="INFO")
     if provider in {"HY_MOTION_HF_OFFICIAL","HY_MOTION_CUSTOM","HY_MOTION_MODELSCOPE"}:
         layout.prop(prefs,"t2m_proxy_url",text="代理")
-    layout.prop(prefs,"t2m_direct_english")
+    if prefs.t2m_free_only:
+        layout.label(text="仅连接本机；英文直出，免导演 API。",icon="LOCKED")
+        layout.label(text="请确认本机服务不转发至付费云端。",icon="INFO")
+    else:
+        layout.prop(prefs,"t2m_direct_english")
     layout.prop(prefs,"t2m_cfg_scale",text="CFG")
     layout.prop(prefs,"t2m_cache_dir",text="保存库")
     layout.operator("ai_anim.test_t2m_connection",text="测试当前后端",icon="PLUGIN").test_backup=False
@@ -173,11 +204,19 @@ class AIKeyframeAnimatorPreferences(bpy.types.AddonPreferences):
     # ===== v2.1 HY-Motion 1.0 Cloud / Self-Hosted Text-to-Motion Settings =====
     t2m_provider: EnumProperty(
         name="文生动作引擎",
-        description="选择官方云端、魔搭创空间、本机 HY-Motion / ComfyUI 或独立 Gradio 服务",
+        description="选择程序化 CPU、MDM、DiP、本机 HY-Motion / ComfyUI、云端或独立 Gradio 服务",
         items=get_t2m_provider_enum_items(),
-        default="HY_MOTION_HF_OFFICIAL",
+        default="FREE_PROCEDURAL",
         update=_on_t2m_provider_update,
     )
+
+    t2m_free_only: BoolProperty(name="零云端费用锁定（文字动作）",default=True,description="阻止文字动作的远程后端和导演 API，允许本机 CPU/loopback 桥接；不控制独立服务内部行为、其他模块或已开启的云资源")
+    t2m_cpu_python: StringProperty(name="独立 Python 可执行文件",subtype="FILE_PATH",default="")
+    t2m_cpu_repo: StringProperty(name="MDM / DiP 仓库目录",subtype="DIR_PATH",default="")
+    t2m_cpu_mdm_model: StringProperty(name="MDM 50步权重 (.pt)",subtype="FILE_PATH",default="")
+    t2m_cpu_dip_model: StringProperty(name="DiP 10步权重 (.pt)",subtype="FILE_PATH",default="")
+    t2m_cpu_trusted: BoolProperty(name="信任所选官方源码与权重",default=False,description="外部 Python 会执行该本机仓库，并加载官方 PyTorch checkpoint；仅使用可信来源")
+    t2m_cpu_threads: IntProperty(name="CPU 线程",default=4,min=1,max=32)
 
     t2m_base_url: StringProperty(
         name="HY-Motion 服务地址",
@@ -297,6 +336,16 @@ class AIKeyframeAnimatorPreferences(bpy.types.AddonPreferences):
 
     def build_t2m_config(self, fallback_dir: str = "") -> T2MConfig:
         backend = self.t2m_provider
+        if self.t2m_free_only and backend not in LOCK_ALLOWED_BACKENDS:
+            raise ValueError("零云端费用锁定已开启。请选择本地 CPU、HY-Motion 或 ComfyUI；远程服务需手动解锁。")
+        if backend in FREE_BACKENDS:
+            def abs_path(v):return bpy.path.abspath(v).strip() if v.strip() else ""
+            return T2MConfig(backend=backend,base_url="",auth_token="",free_only=True,
+                cache_dir=abs_path(self.t2m_cache_dir) or abs_path(fallback_dir),cfg_scale=float(self.t2m_cfg_scale),
+                timeout=float(self.t2m_local_timeout),fallback_backend="OFF",proxy_url="DIRECT",
+                cpu_python=abs_path(self.t2m_cpu_python),cpu_repo=abs_path(self.t2m_cpu_repo),
+                cpu_mdm_model=abs_path(self.t2m_cpu_mdm_model),cpu_dip_model=abs_path(self.t2m_cpu_dip_model),
+                cpu_threads=int(self.t2m_cpu_threads),cpu_trusted=bool(self.t2m_cpu_trusted))
         if backend == "HY_MOTION_HF_OFFICIAL":
             base=T2M_PROVIDER_PRESETS[backend]["base_url"]
             token=resolve_t2m_token(self.t2m_auth_token,backend)
@@ -328,7 +377,7 @@ class AIKeyframeAnimatorPreferences(bpy.types.AddonPreferences):
                 except BackendError:
                     pass
             token=""
-        fallback=self.t2m_fallback_backend if backend=="HY_MOTION_HF_OFFICIAL" else "OFF"
+        fallback=self.t2m_fallback_backend if backend=="HY_MOTION_HF_OFFICIAL" and not self.t2m_free_only else "OFF"
         backup_url=self.t2m_bridge_url.strip() if fallback=="HY_MOTION_LOCAL_BRIDGE" else self.t2m_comfy_url.strip() if fallback=="HY_MOTION_COMFYUI" else ""
         if fallback=="HY_MOTION_MODELSCOPE":
             backup_url=self.t2m_ms_url.strip()
@@ -336,7 +385,7 @@ class AIKeyframeAnimatorPreferences(bpy.types.AddonPreferences):
         if not cdir and fallback_dir:
             cdir=bpy.path.abspath(fallback_dir).strip()
         local_backend=backend in {"HY_MOTION_LOCAL_BRIDGE","HY_MOTION_COMFYUI"}
-        return T2MConfig(base_url=base,auth_token=token,backend=backend,
+        return T2MConfig(base_url=base,auth_token=token,backend=backend,free_only=bool(self.t2m_free_only),
                          cfg_scale=float(self.t2m_cfg_scale),
                          timeout=float(self.t2m_ms_timeout) if backend=="HY_MOTION_MODELSCOPE" else float(self.t2m_local_timeout) if local_backend else max(180.0,float(self.timeout)),
                          cache_dir=cdir,local_model=self.t2m_ms_model if backend=="HY_MOTION_MODELSCOPE" else self.t2m_local_model,

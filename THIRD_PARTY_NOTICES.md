@@ -14,3 +14,7 @@ The setup scripts fetch optional components from their upstream projects after u
 This is an independent integration, not an official release of Tencent, Blender, FlowHMR or the other referenced projects.
 
 ModelScope Studio / Notebook: user-authorized compute and access control; platform terms and upstream model licenses apply. No public service or model weights are bundled.
+
+## Optional MDM / DiP CPU runtime
+
+The adapter calls a separately installed upstream project, [MDM](https://github.com/GuyTevet/motion-diffusion-model), MIT, copyright Guy Tevet (2022); [DiP](https://github.com/GuyTevet/motion-diffusion-model/blob/main/DiP.md). No upstream source or weights are redistributed here. Users must separately review the terms of model checkpoints, HumanML3D, SMPL, CLIP/DistilBERT and dependencies before use and redistribution.
