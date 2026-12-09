@@ -157,6 +157,23 @@ _SMPLH_LIMB_CHILD_IDX: Dict[int, int] = {
 }
 
 
+class InvalidClipTrim(ValueError):
+    """The requested trim would leave fewer than two source samples."""
+
+
+def _validated_trim_bounds(clip, first_frame, last_frame):
+    first_frame, last_frame = int(first_frame), int(last_frame)
+    n_raw = last_frame - first_frame + 1
+    head, tail = int(clip.trim_start), int(clip.trim_end)
+    if head < 0 or tail < 0 or n_raw - head - tail < 2:
+        name = clip.name or Path(clip.filepath).name
+        raise InvalidClipTrim(
+            f"动作「{name}」有效源帧 {n_raw} 帧，裁头 {head}、裁尾 {tail}。"
+            f"至少需要保留 2 帧，裁头裁尾合计不得超过 {max(0,n_raw-2)} 帧。"
+        )
+    return first_frame+head, last_frame-tail, n_raw-head-tail
+
+
 @dataclass
 class ClipSpec:
     filepath: str
@@ -164,8 +181,8 @@ class ClipSpec:
     trim_start: int = 0  # Offset frames to trim from clip start
     trim_end: int = 0    # Offset frames to trim from clip end
     speed: float = 1.0   # Playback speed multiplier (0.25 .. 3.0)
-    blend_frames: int = 16  # Transition duration in frames
-    blend_mode: str = "CROSSFADE"  # "CROSSFADE" | "BRIDGE"
+    blend_frames: int = 10  # Transition duration in frames
+    blend_mode: str = "SMART"  # SMART | CROSSFADE | BRIDGE
     align_position: bool = True
     align_yaw: bool = True
     ground_floor: bool = True
@@ -421,7 +438,7 @@ def scan_motion_library(folder_path: str) -> List[Dict[str, Any]]:
 
     for ext in ("*.hymotion.json", "*.fbx", "*.bvh"):
         for p in sorted(root.rglob(ext)):
-            if not p.is_file():
+            if ".ai_motion_recycle" in p.parts or not p.is_file():
                 continue
             rp = str(p.resolve())
             if rp in seen:
@@ -631,9 +648,7 @@ def _sample_hymotion_json_onto_target_rig(
 
     # Pre-decode raw SMPL-H frame quaternions & translations
     n_raw = len(frames)
-    f_start = min(n_raw - 1, max(0, int(clip.trim_start)))
-    f_end = max(f_start, n_raw - 1 - max(0, int(clip.trim_end)))
-    raw_len = max(1, f_end - f_start + 1)
+    f_start, f_end, raw_len = _validated_trim_bounds(clip, 0, n_raw-1)
 
     src_fps = max(1.0, float(doc.get("fps", 30.0)))
     scene_fps = max(1.0, float(context.scene.render.fps))
@@ -846,9 +861,7 @@ def sample_clip_onto_target_rig(
         if f_min < 0 and f_max >= 1:
             f_min = 0
 
-        f_start = min(f_max, f_min + max(0, int(clip.trim_start)))
-        f_end = max(f_start, f_max - max(0, int(clip.trim_end)))
-        raw_len = max(1, f_end - f_start + 1)
+        f_start, f_end, raw_len = _validated_trim_bounds(clip, f_min, f_max)
 
         speed = max(0.2, min(4.0, float(clip.speed or 1.0)))
         out_len = max(2, int(round(raw_len / speed)))
@@ -1012,8 +1025,13 @@ def stitch_motion_clips(
     auto_ground_seams: bool = True,
     keep_start_at_current_pos: bool = False,
     arm_spread_deg: float = 0.0,
+    search_frames: int = 12,
+    adaptive_transition: bool = True,
+    foot_lock: bool = True,
+    new_action: bool = False,
+    strict_clips: bool = False,
 ) -> StitchReport:
-    """Retarget, root-align, C2-blend, and bake a sequence of FBX/BVH clips onto `target_arm`."""
+    """Retarget, phase-match, blend and bake FBX/BVH/HY-Motion clips onto target_arm."""
     from mathutils import Quaternion, Vector
 
     report = StitchReport(frame_start=int(start_frame))
@@ -1036,13 +1054,24 @@ def stitch_motion_clips(
 
     # Step 1: Sample & retarget every clip in isolation (zero character duplication!)
     sampled_list: List[Tuple[ClipSpec, SampledClipData]] = []
-    for cspec in clips:
-        sdata = sample_clip_onto_target_rig(
-            context, target_arm, cspec, report.warnings, arm_spread_deg=arm_spread_deg
-        )
+    sample_cache = {}
+    for clip_index, cspec in enumerate(clips):
+        cache_key = (str(Path(cspec.filepath).resolve()), cspec.name,
+                     int(cspec.trim_start), int(cspec.trim_end), float(cspec.speed),
+                     bool(cspec.ground_floor))
+        if cache_key not in sample_cache:
+            try:
+                sample_cache[cache_key] = sample_clip_onto_target_rig(
+                    context, target_arm, cspec, report.warnings, arm_spread_deg=arm_spread_deg
+                )
+            except InvalidClipTrim as exc:
+                raise InvalidClipTrim(f"第 {clip_index+1} 段裁切无效：{exc}") from exc
+        sdata = sample_cache[cache_key]
         if sdata is not None and sdata.frame_count >= 2:
             sampled_list.append((cspec, sdata))
-
+        elif strict_clips:
+            detail = report.warnings[-1] if report.warnings else "片段不足2帧或无法读取"
+            raise RuntimeError(f"第 {clip_index+1} 段 {cspec.name} 无法拼接：{detail}")
     if not sampled_list:
         raise RuntimeError("未能从队列中的文件读取到有效动作片段，请检查文件路径和格式。")
 
@@ -1052,195 +1081,85 @@ def stitch_motion_clips(
     )
     id_q = Quaternion((1.0, 0.0, 0.0, 0.0))
 
-    # Step 2: Assemble unified timeline with Automatic Root-Motion Alignment & C2 Quintic Blending!
-    # Timeline arrays indexed by relative frame 0 .. N-1:
-    out_hips_pos: List[Vector] = []
-    out_hips_rot: List[Quaternion] = []
-    out_child_quats: Dict[str, List[Quaternion]] = {bn: [] for bn in all_child_bones}
-    seam_intervals: List[Tuple[int, int]] = []  # Relative frame indices needing floor polish
-
-    # Initial world XY origin & heading
-    if keep_start_at_current_pos:
-        curr_hips_w = tgt_arm_w @ hips_pb.head
-        anchor_x, anchor_y = float(curr_hips_w.x), float(curr_hips_w.y)
-    else:
-        anchor_x, anchor_y = float(hips_rest_head_w.x), float(hips_rest_head_w.y)
-    anchor_yaw: Optional[float] = None
-
-    for c_idx, (cspec, sd) in enumerate(sampled_list):
-        # Align this clip's root trajectory to previous clip's ending world XY + facing Yaw
-        if c_idx == 0:
-            clip_anchor_x = anchor_x
-            clip_anchor_y = anchor_y
-            delta_yaw = 0.0
-            blend_len = 0
-        else:
-            prev_len = len(out_hips_pos)
-            blend_len = max(0, int(cspec.blend_frames))
-            if cspec.blend_mode == "CROSSFADE":
-                blend_len = min(blend_len, prev_len - 1, sd.frame_count - 1)
-                ref_idx = prev_len - 1 - blend_len if blend_len > 0 else prev_len - 1
-            else:
-                ref_idx = prev_len - 1
-
-            ref_pos = out_hips_pos[ref_idx]
-            ref_yaw = _compute_heading_yaw(out_hips_rot[ref_idx], tgt_forward)
-
-            clip_anchor_x = float(ref_pos.x) if cspec.align_position else anchor_x
-            clip_anchor_y = float(ref_pos.y) if cspec.align_position else anchor_y
-            delta_yaw = _wrap_angle_rad(ref_yaw - sd.hips_yaw[0]) if cspec.align_yaw else 0.0
-
-        q_yaw = Quaternion((0.0, 0.0, 1.0), delta_yaw).normalized()
-
-        # Transform Clip k's root trajectory into global stitched timeline space
-        aligned_pos: List[Vector] = []
-        aligned_rot: List[Quaternion] = []
-        for i in range(sd.frame_count):
-            p = sd.hips_world_pos[i]
-            xy_rot = q_yaw @ Vector((p.x, p.y, 0.0))
-            aligned_pos.append(Vector((clip_anchor_x + xy_rot.x, clip_anchor_y + xy_rot.y, p.z)))
-            aligned_rot.append((q_yaw @ sd.hips_world_rot[i]).normalized())
-
-        if c_idx == 0:
-            out_hips_pos.extend(aligned_pos)
-            out_hips_rot.extend(aligned_rot)
-            for bn in all_child_bones:
-                seq = sd.joint_local_quats.get(bn)
-                out_child_quats[bn].extend(seq if seq is not None else [id_q.copy() for _ in range(sd.frame_count)])
-        elif cspec.blend_mode == "CROSSFADE" and blend_len > 0:
-            # Overlap & C2 quintic smoothstep cross-fade!
-            start_ov = len(out_hips_pos) - blend_len
-            report.seam_frames.append(int(start_frame) + start_ov + blend_len // 2)
-            seam_intervals.append((max(0, start_ov - 2), start_ov + blend_len + 2))
-
-            for k in range(blend_len):
-                u = (k + 1) / float(blend_len + 1)
-                w = _quintic_smoothstep(u)
-                ti = start_ov + k
-                out_hips_pos[ti] = out_hips_pos[ti].lerp(aligned_pos[k], w)
-                out_hips_rot[ti] = _slerp_compat(out_hips_rot[ti], aligned_rot[k], w)
-                for bn in all_child_bones:
-                    q_b = sd.joint_local_quats[bn][k] if bn in sd.joint_local_quats else id_q
-                    out_child_quats[bn][ti] = _slerp_compat(out_child_quats[bn][ti], q_b, w)
-
-            # Append remainder of Clip k after overlap
-            out_hips_pos.extend(aligned_pos[blend_len:])
-            out_hips_rot.extend(aligned_rot[blend_len:])
-            for bn in all_child_bones:
-                seq = sd.joint_local_quats.get(bn)
-                rem = seq[blend_len:] if seq is not None else [id_q.copy() for _ in range(sd.frame_count - blend_len)]
-                out_child_quats[bn].extend(rem)
-        else:
-            # Non-destructive C2 quintic transition BRIDGE between Clip A end and Clip B start!
-            bridge_len = max(0, int(cspec.blend_frames))
-            if bridge_len > 0:
-                p_a = out_hips_pos[-1]
-                r_a = out_hips_rot[-1]
-                p_b = aligned_pos[0]
-                r_b = aligned_rot[0]
-                b_start_idx = len(out_hips_pos)
-                report.seam_frames.append(int(start_frame) + b_start_idx + bridge_len // 2)
-                seam_intervals.append((max(0, b_start_idx - 2), b_start_idx + bridge_len + 2))
-
-                for k in range(1, bridge_len + 1):
-                    u = k / float(bridge_len + 1)
-                    w = _quintic_smoothstep(u)
-                    out_hips_pos.append(p_a.lerp(p_b, w))
-                    out_hips_rot.append(_slerp_compat(r_a, r_b, w))
-                    for bn in all_child_bones:
-                        q_a = out_child_quats[bn][-1] if k == 1 else out_child_quats[bn][b_start_idx - 1]
-                        q_b = sd.joint_local_quats[bn][0] if bn in sd.joint_local_quats else id_q
-                        out_child_quats[bn].append(_slerp_compat(q_a, q_b, w))
-            else:
-                report.seam_frames.append(int(start_frame) + len(out_hips_pos))
-
-            out_hips_pos.extend(aligned_pos)
-            out_hips_rot.extend(aligned_rot)
-            for bn in all_child_bones:
-                seq = sd.joint_local_quats.get(bn)
-                out_child_quats[bn].extend(seq if seq is not None else [id_q.copy() for _ in range(sd.frame_count)])
-
-        report.clips_stitched += 1
-
+    # Step 2: Phase search, trajectory alignment and velocity-aware transitions.
+    from .stitch_dynamics import assemble
+    anchor = tgt_arm_w @ hips_pb.head if keep_start_at_current_pos else hips_rest_head_w
+    is_smplh = _is_smplh_armature(target_arm)
+    keys = {bn: _normalize_bone_key(bn, is_smplh=is_smplh) for bn in all_child_bones}
+    fps = context.scene.render.fps / max(1e-6, context.scene.render.fps_base)
+    out_hips_pos, out_hips_rot, out_child_quats, seam_intervals = assemble(
+        sampled_list, all_child_bones, keys, tgt_forward,
+        max(0.05, tgt_hips_z-tgt_floor_z), (anchor.x, anchor.y), report, fps,
+        max(0, int(search_frames)), bool(adaptive_transition))
     total_frames = len(out_hips_pos)
     frame_end = int(start_frame) + total_frames - 1
 
-    # Step 3: Clear existing keyframes in range if requested & write dense baked keyframes onto target_arm!
-    if clear_existing:
+    # Step 3: Check Blender's frame bounds, then create a separate Action if requested.
+    frame_limit = context.scene.bl_rna.properties["frame_end"].hard_max
+    frame_min = context.scene.bl_rna.properties["frame_start"].hard_min
+    if frame_end > frame_limit or start_frame < frame_min:
+        raise RuntimeError(f"生成帧范围 {start_frame}~{frame_end} 超出 Blender 时间轴范围。请分章生成。")
+    if new_action:
+        target_arm.animation_data_create().action = None
+    elif clear_existing:
         remove_keyframes_in_range(target_arm, start_frame, frame_end)
 
-    prev_hips_local_q: Optional[Quaternion] = None
-    prev_child_local_q: Dict[str, Quaternion] = {}
+    prev_q = {}
+    prev_e = {}
+
+    def bake_rotation(pb, q, frame):
+        q = q.copy().normalized()
+        if pb.name in prev_q:
+            q.make_compatible(prev_q[pb.name])
+        prev_q[pb.name] = q.copy()
+        if pb.rotation_mode == "QUATERNION":
+            pb.rotation_quaternion = q
+            path = "rotation_quaternion"
+        elif pb.rotation_mode == "AXIS_ANGLE":
+            axis, angle = q.to_axis_angle()
+            pb.rotation_axis_angle = (angle, axis.x, axis.y, axis.z)
+            path = "rotation_axis_angle"
+        else:
+            e = q.to_euler(pb.rotation_mode, prev_e[pb.name]) if pb.name in prev_e else q.to_euler(pb.rotation_mode)
+            prev_e[pb.name] = e.copy()
+            pb.rotation_euler = e
+            path = "rotation_euler"
+        pb.keyframe_insert(data_path=path, frame=frame)
 
     for i in range(total_frames):
-        frame = float(start_frame + i)
-
-        # Hips world pos -> local bone basis location
-        world_delta_loc = out_hips_pos[i] - hips_rest_head_w
-        hips_pb.location = hips_space_inv @ world_delta_loc
+        frame = float(start_frame+i)
+        hips_pb.location = hips_space_inv @ (out_hips_pos[i]-hips_rest_head_w)
         hips_pb.keyframe_insert(data_path="location", frame=frame)
-
-        # Hips world delta rot -> local bone basis rotation with continuity
-        h_local_q = (hips_rest_q.inverted() @ out_hips_rot[i] @ hips_rest_q).normalized()
-        if prev_hips_local_q is not None:
-            h_local_q.make_compatible(prev_hips_local_q)
-        prev_hips_local_q = h_local_q.copy()
-
-        if hips_pb.rotation_mode == "QUATERNION":
-            hips_pb.rotation_quaternion = h_local_q
-            hips_pb.keyframe_insert(data_path="rotation_quaternion", frame=frame)
-        else:
-            hips_pb.rotation_euler = h_local_q.to_euler(hips_pb.rotation_mode)
-            hips_pb.keyframe_insert(data_path="rotation_euler", frame=frame)
-
+        bake_rotation(hips_pb, hips_rest_q.inverted() @ out_hips_rot[i] @ hips_rest_q, frame)
         for bn in all_child_bones:
             pb = target_arm.pose.bones.get(bn)
-            if pb is None:
-                continue
-            q = out_child_quats[bn][i].copy().normalized()
-            if bn in prev_child_local_q:
-                q.make_compatible(prev_child_local_q[bn])
-            prev_child_local_q[bn] = q.copy()
+            if pb is not None:
+                bake_rotation(pb, out_child_quats[bn][i], frame)
 
-            if pb.rotation_mode == "QUATERNION":
-                pb.rotation_quaternion = q
-                pb.keyframe_insert(data_path="rotation_quaternion", frame=frame)
-            else:
-                pb.rotation_euler = q.to_euler(pb.rotation_mode)
-                pb.keyframe_insert(data_path="rotation_euler", frame=frame)
+    # Step 4: Only polish the transition windows. Bridge source samples stay intact.
+    if seam_intervals and (auto_ground_seams or foot_lock):
+        from .stitch_contacts import polish_contacts
+        try:
+            polish_contacts(context, target_arm, tgt_hips_name, tgt_floor_z,
+                            max(0.05, tgt_hips_z-tgt_floor_z), int(start_frame),
+                            total_frames, seam_intervals, _normalize_bone_key, is_smplh,
+                            bool(auto_ground_seams), bool(foot_lock), report)
+        except Exception as exc:
+            report.warnings.append(f"接缝接触修正未完整完成（已保留拼接动作）：{exc}")
 
-    # Step 4: Optional anti-penetration floor grounding around transition seams (feet + hands for floor moves)
-    if auto_ground_seams and seam_intervals:
-        contact_bones = [
-            pb.name for pb in target_arm.pose.bones
-            if _normalize_bone_key(pb.name, is_smplh=_is_smplh_armature(target_arm))
-            in {"leftfoot", "rightfoot", "lefttoebase", "righttoebase", "lefthand", "righthand"}
-        ]
-        if contact_bones:
-            scene = context.scene
-            seam_frames_set: Set[int] = set()
-            for a, b in seam_intervals:
-                for idx in range(max(0, a), min(total_frames, b + 1)):
-                    seam_frames_set.add(idx)
-
-            for idx in sorted(seam_frames_set):
-                f = int(start_frame) + idx
-                scene.frame_set(f)
-                context.view_layer.update()
-                min_fz = min(
-                    min((tgt_arm_w @ target_arm.pose.bones[bn].head).z, (tgt_arm_w @ target_arm.pose.bones[bn].tail).z)
-                    for bn in contact_bones
-                )
-                # Prevent feet or supporting hands from dipping below floor during transition blend
-                if min_fz < tgt_floor_z - 0.002:
-                    dz_fix = tgt_floor_z - min_fz
-                    curr_w = hips_space_3x3 @ hips_pb.location
-                    hips_pb.location = hips_space_inv @ Vector((curr_w.x, curr_w.y, curr_w.z + dz_fix))
-                    hips_pb.keyframe_insert(data_path="location", frame=float(f))
-
-    # Set linear/auto-clamped interpolation cleanly on baked curves
+    # Baked samples represent the motion; prevent Bezier overshoot between samples.
+    animated_paths = {hips_pb.path_from_id("location")}
+    for bn in [tgt_hips_name]+all_child_bones:
+        pb = target_arm.pose.bones.get(bn)
+        if pb:
+            animated_paths.add(pb.path_from_id({"QUATERNION":"rotation_quaternion",
+                "AXIS_ANGLE":"rotation_axis_angle"}.get(pb.rotation_mode,"rotation_euler")))
     for fc in get_fcurves_for_id(target_arm):
         try:
+            if fc.data_path in animated_paths:
+                for kp in fc.keyframe_points:
+                    if start_frame <= kp.co.x <= frame_end:
+                        kp.interpolation = "LINEAR"
             fc.update()
         except Exception:
             pass

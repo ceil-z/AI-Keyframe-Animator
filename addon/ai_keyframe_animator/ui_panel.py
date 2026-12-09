@@ -18,7 +18,7 @@ from .compat import check_online_access_allowed, is_local_url
 from .context_extractor import _collect_target_objects_and_bones
 from .humanoid_rig import detect_humanoid_rig
 from .llm_client import resolve_api_key
-from .preferences import get_addon_preferences
+from .preferences import get_addon_preferences, draw_t2m_settings
 from .presets import PROVIDER_PRESETS
 
 
@@ -349,12 +349,12 @@ class VIEW3D_PT_ai_text_to_mocap(bpy.types.Panel):
         act_row = layout.row(align=True)
         act_row.scale_y = 1.6
         if props.t2m_is_running:
-            act_row.operator("ai_anim.t2m_cancel", text="取消云端真动捕生成", icon="CANCEL")
+            act_row.operator("ai_anim.t2m_cancel", text="取消文字动作生成", icon="CANCEL")
         else:
             lbl = (
                 "AI 导演 + HY-Motion 一键长动捕"
                 if props.t2m_mode == "STORY_LONG"
-                else "HY-Motion 云端生成单段真动捕"
+                else "HY-Motion 生成单段真动捕"
             )
             act_row.operator("ai_anim.t2m_generate", text=lbl, icon="ARMATURE_DATA")
 
@@ -380,26 +380,14 @@ class VIEW3D_PT_ai_text_to_mocap(bpy.types.Panel):
             hdr.prop(
                 props,
                 "show_t2m_settings",
-                text="HY-Motion 后端地址与 Token 设置",
+                text="HY-Motion 后端 / Token / 备用设置",
                 icon="TRIA_DOWN" if props.show_t2m_settings else "TRIA_RIGHT",
                 emboss=False,
             )
             if props.show_t2m_settings:
-                col = cfg_box.column(align=True)
-                col.prop(prefs, "t2m_provider", text="引擎")
-                col.prop(prefs, "t2m_base_url", text="地址")
+                draw_t2m_settings(cfg_box.column(align=True),prefs)
                 if prefs.t2m_provider in {"HY_MOTION_LOCAL_BRIDGE","HY_MOTION_COMFYUI"}:
-                    col.prop(prefs,"t2m_local_model")
-                    col.prop(prefs,"t2m_local_timeout")
-                    if prefs.t2m_provider=="HY_MOTION_COMFYUI":col.prop(prefs,"t2m_gguf_name")
-                    col.operator("ai_anim.start_motion_backend",icon="PLAY")
-                else:
-                    col.prop(prefs, "t2m_auth_token", text="Token")
-                col.prop(prefs, "t2m_cfg_scale", text="CFG")
-                col.prop(prefs, "t2m_proxy_url", text="代理")
-                col.prop(prefs, "t2m_cache_dir", text="保存库")
-                col.separator()
-                col.operator("ai_anim.test_t2m_connection", text="测试 HY-Motion 连接", icon="PLUGIN")
+                    cfg_box.operator("ai_anim.start_motion_backend",icon="PLAY")
 
 
 class VIEW3D_PT_ai_flowhmr_mcp(bpy.types.Panel):
@@ -575,91 +563,139 @@ class VIEW3D_PT_ai_motion_stitcher(bpy.types.Panel):
         layout = self.layout
         props = context.scene.ai_keyframe_animator
 
-        # 1. Motion Library Folder Scanner (FlowHMR / Mixamo / HY-Motion)
+        # 1. Collapsible motion library, searchable without altering source order.
         lbox = layout.box()
-        lbox.label(text="1. 动捕素材库 (FlowHMR / Mixamo / HY-Motion)", icon="FILE_FOLDER")
-        row = lbox.row(align=True)
-        row.prop(props, "motion_library_dir", text="")
-        row.operator("ai_anim.scan_motion_folder", text="扫描", icon="FILE_REFRESH")
+        hdr = lbox.row(align=True)
+        hdr.prop(props, "stitch_show_library", text=f"1. 动捕素材库 ({len(props.library_clips)} 个)",
+                 icon="TRIA_DOWN" if props.stitch_show_library else "TRIA_RIGHT", emboss=False)
+        if props.stitch_show_library:
+            lbox.label(text="FlowHMR / Mixamo / HY-Motion", icon="FILE_FOLDER")
+            row = lbox.row(align=True)
+            row.prop(props, "motion_library_dir", text="")
+            row.operator("ai_anim.scan_motion_folder", text="扫描", icon="FILE_REFRESH")
+            if len(props.library_clips) > 0:
+                row = lbox.row(align=True)
+                row.prop(props, "stitch_library_search", text="", icon="VIEWZOOM")
+                row.prop(props, "stitch_library_rows", text="行数")
+                lbox.template_list("AI_ANIM_UL_library_clips", "", props, "library_clips",
+                                   props, "library_active_index",
+                                   rows=min(props.stitch_library_rows,max(3,len(props.library_clips))),
+                                   maxrows=40)
+                remove_row = lbox.row(align=True)
+                remove_row.operator_context = "INVOKE_DEFAULT"
+                remove_row.operator("ai_anim.remove_library_clip", text="删除选中素材", icon="TRASH").filepath = ""
+                b_row = lbox.row(align=True)
+                b_row.operator("ai_anim.queue_all_exports", text="全部推荐片段入队", icon="IMPORT")
+                b_row.operator("ai_anim.add_clip_files", text="手动选文件", icon="FILE_NEW")
+                d_row = lbox.row(align=True)
+                d_row.prop(props, "stitch_director_prompt", text="")
+                d_row.operator("ai_anim.ai_direct_clips", text="AI排片", icon="SHADERFX")
+                lbox.prop(props, "stitch_director_append", text="AI排片追加到现有队列")
+            else:
+                lbox.operator("ai_anim.add_clip_files", text="直接选择本地动作文件", icon="FILE_NEW")
+            if len(props.library_removed):
+                removed = lbox.box()
+                hdr = removed.row(align=True)
+                hdr.prop(props, "library_show_removed",
+                         text=f"已移除 / 回收站 ({len(props.library_removed)})",
+                         icon="TRIA_DOWN" if props.library_show_removed else "TRIA_RIGHT", emboss=False)
+                if props.library_show_removed:
+                    removed.template_list("AI_ANIM_UL_removed_library_clips", "", props,
+                                          "library_removed", props, "library_removed_index",
+                                          rows=3, maxrows=10)
+                    removed.operator("ai_anim.restore_library_clip", text="恢复选中素材", icon="LOOP_BACK")
+                    if 0 <= props.library_removed_index < len(props.library_removed):
+                        rec = props.library_removed[props.library_removed_index]
+                        _draw_wrapped_text(removed, "原路径: "+rec.filepath, width=34)
+                        if rec.recycled_path:
+                            _draw_wrapped_text(removed, "回收站: "+rec.recycled_path, width=34)
+                    removed.label(text="保存 .blend 保留恢复记录", icon="INFO")
 
-        if len(props.library_clips) > 0:
-            lbox.template_list(
-                "AI_ANIM_UL_library_clips",
-                "",
-                props,
-                "library_clips",
-                props,
-                "library_active_index",
-                rows=3,
-            )
-            b_row = lbox.row(align=True)
-            b_row.operator("ai_anim.queue_all_exports", text="全部推荐片段入队", icon="IMPORT")
-            b_row.operator("ai_anim.add_clip_files", text="手动选文件", icon="FILE_NEW")
-
-            # AI Director Auto-Sequence
-            d_row = lbox.row(align=True)
-            d_row.prop(props, "stitch_director_prompt", text="")
-            d_row.operator("ai_anim.ai_direct_clips", text="AI排片", icon="SHADERFX")
-        else:
-            lbox.operator("ai_anim.add_clip_files", text="直接选择本地 FBX / BVH 添加", icon="FILE_NEW")
-
-        # 2. Stitch Sequence Queue
+        # 2. Unlimited collection; displayed row count is not the clip count.
         qbox = layout.box()
+        n = len(props.stitch_clips)
         q_hdr = qbox.row(align=True)
-        q_hdr.label(text=f"2. 长动作拼接队列 ({len(props.stitch_clips)} 段)", icon="NLA")
+        q_hdr.prop(props, "stitch_show_queue", text=f"2. 长动作拼接队列 ({n} 段)",
+                   icon="TRIA_DOWN" if props.stitch_show_queue else "TRIA_RIGHT", emboss=False)
         q_hdr.operator("ai_anim.add_clip_files", text="", icon="ADD")
+        if props.stitch_show_queue:
+            r = qbox.row(align=True)
+            r.prop(props, "stitch_queue_search", text="", icon="VIEWZOOM")
+            r.prop(props, "stitch_queue_rows", text="行数")
+            row = qbox.row()
+            row.template_list("AI_ANIM_UL_stitch_clips", "", props, "stitch_clips",
+                              props, "stitch_active_index",
+                              rows=min(props.stitch_queue_rows,max(3,n)), maxrows=60)
+            ctrl = row.column(align=True)
+            for command, ic in (("UP","TRIA_UP"),("DOWN","TRIA_DOWN"),("DUPLICATE","DUPLICATE"),
+                                ("REMOVE","REMOVE"),("CLEAR","TRASH")):
+                op = ctrl.operator("ai_anim.edit_stitch_queue", text="", icon=ic)
+                op.action = command
 
-        row = qbox.row()
-        row.template_list(
-            "AI_ANIM_UL_stitch_clips",
-            "",
-            props,
-            "stitch_clips",
-            props,
-            "stitch_active_index",
-            rows=4,
-        )
-        ctrl = row.column(align=True)
-        op_u = ctrl.operator("ai_anim.edit_stitch_queue", text="", icon="TRIA_UP")
-        op_u.action = "UP"
-        op_d = ctrl.operator("ai_anim.edit_stitch_queue", text="", icon="TRIA_DOWN")
-        op_d.action = "DOWN"
-        op_dup = ctrl.operator("ai_anim.edit_stitch_queue", text="", icon="DUPLICATE")
-        op_dup.action = "DUPLICATE"
-        op_r = ctrl.operator("ai_anim.edit_stitch_queue", text="", icon="REMOVE")
-        op_r.action = "REMOVE"
-        op_c = ctrl.operator("ai_anim.edit_stitch_queue", text="", icon="TRASH")
-        op_c.action = "CLEAR"
+            if n:
+                qbox.label(text=f"当前第 {min(n,props.stitch_active_index+1)} / {n} 段（滚动查看全部）")
+                nav = qbox.row(align=True)
+                nav.operator("ai_anim.edit_stitch_queue", text="首段", icon="REW").action = "FIRST"
+                nav.prop(props, "stitch_jump_index", text="")
+                nav.operator("ai_anim.edit_stitch_queue", text="跳转").action = "JUMP"
+                nav.operator("ai_anim.edit_stitch_queue", text="末段", icon="FF").action = "LAST"
+            if 0 <= props.stitch_active_index < n:
+                item = props.stitch_clips[props.stitch_active_index]
+                cbox = qbox.box()
+                cbox.prop(item, "name", text="名称")
+                cbox.prop(item, "filepath", text="素材路径")
+                r1 = cbox.row(align=True)
+                r1.prop(item, "trim_start", text="裁头")
+                r1.prop(item, "trim_end", text="裁尾")
+                r1.prop(item, "speed", text="倍速")
+                r2 = cbox.row(align=True)
+                r2.prop(item, "blend_mode", text="")
+                r2.prop(item, "blend_frames", text="过渡帧")
+                r3 = cbox.row(align=True)
+                r3.prop(item, "align_position")
+                r3.prop(item, "align_yaw")
 
-        # Active clip parameters
-        if 0 <= props.stitch_active_index < len(props.stitch_clips):
-            item = props.stitch_clips[props.stitch_active_index]
-            cbox = qbox.box()
-            cbox.prop(item, "name", text="名称")
-            r1 = cbox.row(align=True)
-            r1.prop(item, "trim_start", text="裁头")
-            r1.prop(item, "trim_end", text="裁尾")
-            r1.prop(item, "speed", text="倍速")
-            r2 = cbox.row(align=True)
-            r2.prop(item, "blend_mode", text="")
-            r2.prop(item, "blend_frames", text="过渡帧")
-            r3 = cbox.row(align=True)
-            r3.prop(item, "align_position")
-            r3.prop(item, "align_yaw")
+        # 3. Editable projects are stored independently from baked Actions.
+        pbox = layout.box()
+        p_hdr = pbox.row(align=True)
+        p_hdr.prop(props, "stitch_show_projects", text=f"3. 拼接工程 ({len(props.stitch_recipes)} 份)",
+                   icon="TRIA_DOWN" if props.stitch_show_projects else "TRIA_RIGHT", emboss=False)
+        if props.stitch_show_projects:
+            r = pbox.row(align=True)
+            r.prop(props, "stitch_recipe_name", text="名称")
+            r.operator("ai_anim.save_stitch_recipe", text="保存方案", icon="FILE_TICK")
+            if props.stitch_recipes:
+                pbox.template_list("AI_ANIM_UL_stitch_recipes", "", props, "stitch_recipes",
+                                   props, "stitch_recipe_index", rows=3, maxrows=10)
+                rr = pbox.row(align=True)
+                rr.operator("ai_anim.restore_stitch_recipe", text="恢复编辑", icon="FILE_REFRESH")
+                rr.operator("ai_anim.delete_stitch_recipe", text="", icon="TRASH")
+                if 0 <= props.stitch_recipe_index < len(props.stitch_recipes):
+                    rec = props.stitch_recipes[props.stitch_recipe_index]
+                    if rec.action_name:
+                        _draw_wrapped_text(pbox, "成品 Action: "+rec.action_name, width=34, icon="ACTION")
+            r = pbox.row(align=True)
+            r.operator("ai_anim.export_stitch_recipe", text="导出方案", icon="EXPORT")
+            r.operator("ai_anim.import_stitch_recipe", text="导入方案", icon="IMPORT")
+            pbox.label(text="生成自动存档；保存 .blend 后永久保留", icon="INFO")
 
         # 3. Global Stitch Options & Primary Execute Button
         gbox = layout.box()
-        gbox.label(text="3. 接续与防穿模设置", icon="SETTINGS")
+        gbox.label(text="4. 接续与防穿模设置", icon="SETTINGS")
         gr1 = gbox.row(align=True)
         gr1.prop(props, "stitch_start_frame")
         gr1.prop(props, "stitch_arm_spread_deg")
         gr2 = gbox.row(align=True)
         gr2.prop(props, "stitch_auto_ground_seams")
         gr2.prop(props, "stitch_keep_current_pos")
+        gr3 = gbox.row(align=True)
+        gr3.prop(props, "stitch_search_frames")
+        gr3.prop(props, "stitch_adaptive_transition")
+        gbox.prop(props, "stitch_foot_lock")
 
         run_row = layout.row()
         run_row.scale_y = 1.6
-        run_row.operator("ai_anim.stitch_clips", text="一键无缝拼接生成长动作", icon="SEQUENCE")
+        run_row.operator("ai_anim.stitch_clips", text="生成长动作并自动存档", icon="SEQUENCE")
 
         if props.stitch_status:
             sbox = layout.box()

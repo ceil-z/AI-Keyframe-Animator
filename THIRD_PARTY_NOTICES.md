@@ -12,3 +12,5 @@ The setup scripts fetch optional components from their upstream projects after u
 - DeepSeek/Hugging Face: user-provided service credentials, terms, quotas and costs apply.
 
 This is an independent integration, not an official release of Tencent, Blender, FlowHMR or the other referenced projects.
+
+ModelScope Studio / Notebook: user-authorized compute and access control; platform terms and upstream model licenses apply. No public service or model weights are bundled.

@@ -1,14 +1,25 @@
-# AI Keyframe Animator 4.1.0 · Unified Motion Studio
+# AI Keyframe Animator 4.2.0 · Unified Motion Studio
 
 **Blender 人物动捕、文字动作、动作拼接与通用道具交互 | Cross-platform preview**
 
 独立 Blender 插件：FlowHMR 视频动作、HY-Motion 文字动作、DeepSeek 文本编排、动作库与重定向、局部精修、刚性道具接触、剑柄识别、单手篮球运球。
 
-> 4.1.0 为跨平台预览版。安装脚本及本地模型推理尚未在发布者的 Windows/macOS/Blender 实机完整验证。Release 自动化包含回归测试和 Blender 冒烟测试，但实际运行结果以 GitHub Actions 为准。联网配置包不包含 Blender、第三方 EXE、模型权重、个人 API Key 或 SMPL-H/MANO 授权文件。
+> 4.2.0 为跨平台预览版。安装脚本及本地模型推理尚未在发布者的 Windows/macOS/Blender 实机完整验证。Release 自动化包含回归测试和 Blender 冒烟测试，但实际运行结果以 GitHub Actions 为准。联网配置包不包含 Blender、第三方 EXE、模型权重、个人 API Key 或 SMPL-H/MANO 授权文件。
 
 [English](README.md) | **简体中文**
 
 [完整中文手册](docs/USER_GUIDE_zh.md) · [Complete English guide](docs/USER_GUIDE_en.md) · [中文发布指南](docs/PUBLISH_zh.md) · [Publishing guide](docs/PUBLISH_en.md)
+
+
+## 4.2.0 新增：智能拼接与魔搭后端
+
+- 拼接模式：智能无缝拼接（默认）、动力学无损过渡桥、相位匹配交叉淡入淡出。支持接缝支撑脚锁定、自动相位匹配、根骨连续性；实际效果取决于素材和骨架。
+- 素材库与长队列可独立折叠、搜索、调整行数；队列无固定段数上限（内存和时间轴仍有限）。垃圾桶默认仅移出列表；可恢复移动源文件，当前打开工程引用受保护，不能检查其他未打开的工程。
+- 拼接工程可保存/恢复、导入导出 `.aistitch.json`。成功仅生成一份正式存档；失败保留待生成记录；旧 Action 保留。JSON 仅保存引用，源文件仍须保留。裁头裁尾至少保留两个源帧；修改后重新生成。
+- 普通电脑：可使用 HF 官方云端或自行部署的魔搭创空间。后者是独立 Gradio 服务，不是魔搭账号 Token 直接调用；填写实际运行 HTTPS 根地址、独立密钥、匹配的模型并测试。部署 ZIP：`AI_Motion_Studio-4.2.0-ModelScope-Deploy.zip`。也可使用 GPU Notebook 手工导出动作。
+- HF 配额耗尽时可主动配置魔搭、本机官方或 ComfyUI 为备用；默认关闭，未确认的网络错误不触发备用。启用英文直出可省去 LLM 导演请求。相同生成参数的有效缓存可复用。魔搭亦有额度/费用限制，不承诺无限免费生成。
+- 安装向导仍用于原有 Windows/macOS 本地和 HF 配置；魔搭由插件后端中心手动填写。已有配置应用后请核对当前后端，旧独立服务地址/密钥需重新确认，HF 密钥不会自动用于其他服务。
+
 
 ## 下载 / Download
 
@@ -16,10 +27,11 @@
 
 | 文件 | 用途 |
 |---|---|
-| `AI_Keyframe_Animator-4.1.0-Windows-Setup.zip` | Windows 配置向导；FlowHMR-Windows 下载/复用；选择 HY-Motion 后端 |
-| `AI_Keyframe_Animator-4.1.0-macOS-Setup.zip` | macOS 配置向导；云端优先；Apple Silicon CPU/已有 ComfyUI 本地实验入口 |
-| `ai_keyframe_animator-4.1.0-blender42plus.zip` | Blender 4.2+ 扩展，从磁盘安装 |
-| `ai_keyframe_animator-4.1.0-legacy36_41.zip` | Blender 3.6–4.1 传统插件，预览支持 |
+| `AI_Keyframe_Animator-4.2.0-Windows-Setup.zip` | Windows 配置向导；FlowHMR-Windows 下载/复用；选择 HY-Motion 后端 |
+| `AI_Keyframe_Animator-4.2.0-macOS-Setup.zip` | macOS 配置向导；云端优先；Apple Silicon CPU/已有 ComfyUI 本地实验入口 |
+| `ai_keyframe_animator-4.2.0-blender42plus.zip` | Blender 4.2+ 扩展，从磁盘安装 |
+| `ai_keyframe_animator-4.2.0-legacy36_41.zip` | Blender 3.6–4.1 传统插件，预览支持 |
+| `AI_Motion_Studio-4.2.0-ModelScope-Deploy.zip` | 魔搭独立创空间 / Notebook 部署文件 |
 | `USER_GUIDE_zh.md` / `USER_GUIDE_en.md` | 可独立下载的完整中英文手册 |
 | `SHA256SUMS.txt` | 下载文件的 SHA256 校验值 |
 
@@ -75,7 +87,7 @@ Mac 向导为英文命令行，中英文完整手册可离线查看。不是已�
 
 HY-Motion 官方模型显存门槛不含可选提示词优化模块；共享内存不是独立显存。ComfyUI 使用 GGUF 编码器并不等于保证低内存或 MPS/XPU 算子兼容。官方本机桥接当前仅实现 CUDA 和 CPU；Mac MPS 路径经现有 ComfyUI 尝试，不保证成功。Windows 本地模式可能自动安装 Python/Git/7-Zip；Mac 实验本地模式需要预装对应工具。模型及运行环境可能占数十 GB；自行核对磁盘和许可。
 
-DeepSeek 可以保持云端，不必在本机部署。云端 API 仍受费用与配额限制。本地推理不消耗 HF GPU 额度，但首次安装需下载权重。后端失败不自动将数据发送给云服务。
+DeepSeek 可以保持云端，不必在本机部署。云端 API 仍受费用与配额限制。本地推理不消耗 HF GPU 额度，但首次安装需下载权重。默认不自动切换；仅在明确 HF 配额不足且用户已启用并配置备用时切换。
 
 ## 手工安装 / Manual installation
 
@@ -91,6 +103,6 @@ DeepSeek 可以保持云端，不必在本机部署。云端 API 仍受费用与
 
 源码目录 `addon/ai_keyframe_animator/`；本地桥接 `runtime/`；安装器 `setup/`；自动化 `.github/workflows/release.yml`。
 Python 3.11+：`python -m pip install numpy`，`python -m unittest discover -s tests -p test_core.py`，`python scripts/build_release.py`。
-版本由 `VERSION` 和 manifest 等共同维护。推送匹配版本的 `v4.1.0` tag 后，Actions 在所设回归/冒烟测试全部通过时生成 4 个 ZIP、中英文完整手册和 SHA256 文件，并使用 GitHub 自带 token 创建预发布 Release。失败不自动发布；先修复 CI。尚未远程执行。
+版本由 `VERSION` 和 manifest 等共同维护。推送匹配版本的 `v4.2.0` tag 后，Actions 在所设回归/冒烟测试全部通过时生成 5 个 ZIP、中英文完整手册和 SHA256 文件，并使用 GitHub 自带 token 创建预发布 Release。失败不自动发布；先修复 CI。尚未远程执行。
 
 许可、上游模型限制见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 和 [LICENSE](LICENSE)。发布前确认原代码的再分发权利。安全报告见 [SECURITY.md](SECURITY.md)。

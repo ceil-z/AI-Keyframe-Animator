@@ -23,6 +23,14 @@ class AIAnimLibraryClipItem(bpy.types.PropertyGroup):
     priority: IntProperty(name="优先级", default=1)
 
 
+class AIAnimRemovedLibraryClipItem(bpy.types.PropertyGroup):
+    name: StringProperty(name="素材名称", default="")
+    filepath: StringProperty(name="原始路径", default="", subtype="FILE_PATH")
+    recycled_path: StringProperty(name="回收站路径", default="", subtype="FILE_PATH")
+    size_kb: FloatProperty(name="大小(KB)", default=0.0)
+    priority: IntProperty(name="优先级", default=1)
+
+
 def _poll_armature_object(self, obj) -> bool:
     return getattr(obj, "type", "") == "ARMATURE"
 
@@ -77,17 +85,18 @@ class AIAnimMultiActorSlotItem(bpy.types.PropertyGroup):
 class AIAnimStitchClipItem(bpy.types.PropertyGroup):
     name: StringProperty(name="片段名", default="")
     filepath: StringProperty(name="文件路径", default="", subtype="FILE_PATH")
-    trim_start: IntProperty(name="裁掉片头帧", default=2, min=0, max=5000)
-    trim_end: IntProperty(name="裁掉片尾帧", default=2, min=0, max=5000)
+    trim_start: IntProperty(name="裁掉片头帧", default=0, min=0, max=5000)
+    trim_end: IntProperty(name="裁掉片尾帧", default=0, min=0, max=5000)
     speed: FloatProperty(name="倍速", default=1.0, min=0.2, max=4.0, step=5, precision=2)
-    blend_frames: IntProperty(name="过渡帧数", default=18, min=0, max=120)
+    blend_frames: IntProperty(name="过渡帧数", default=10, min=0, max=120, description="智能模式为惯性修正上限；交叉模式为重叠上限；桥接模式为插入帧数")
     blend_mode: EnumProperty(
         name="过渡方式",
         items=[
-            ("CROSSFADE", "交叉淡入淡出", "后段与前段尾部重叠并做 C2 平滑融合（衔接最自然紧凑）"),
-            ("BRIDGE", "无损过渡桥", "保留前后两段全部帧，在中间自动合成平滑过渡桥"),
+            ("CROSSFADE", "相位匹配交叉淡入淡出", "先搜索兼容步态，再短时重叠混合"),
+            ("BRIDGE", "动力学无损过渡桥", "保留原始采样帧，补足根骨位移和端点速度"),
+            ("SMART", "智能无缝拼接（推荐）", "自动寻找相似动作相位，继承线速度和角速度，短时衰减修正"),
         ],
-        default="CROSSFADE",
+        default="SMART",
     )
     align_position: BoolProperty(
         name="自动接续位置",
@@ -99,6 +108,14 @@ class AIAnimStitchClipItem(bpy.types.PropertyGroup):
         description="自动旋转本段轨迹，使角色朝向顺畅延续上一段结束时的面向",
         default=True,
     )
+
+
+class AIAnimStitchRecipeItem(bpy.types.PropertyGroup):
+    name: StringProperty(name="方案名称", default="")
+    payload: StringProperty(name="方案数据", default="")
+    clip_count: IntProperty(name="动作数量", default=0, min=0)
+    action_name: StringProperty(name="成品动作", default="")
+    bake_pending: BoolProperty(name="待生成备份", default=False, options={"HIDDEN"})
 
 
 class AIKeyframeAnimatorSceneProps(bpy.types.PropertyGroup):
@@ -352,9 +369,27 @@ class AIKeyframeAnimatorSceneProps(bpy.types.PropertyGroup):
 
     library_clips: CollectionProperty(type=AIAnimLibraryClipItem)
     library_active_index: IntProperty(name="库选中索引", default=0)
+    library_removed: CollectionProperty(type=AIAnimRemovedLibraryClipItem)
+    library_removed_index: IntProperty(name="已移除素材索引", default=0, min=0)
+    library_show_removed: BoolProperty(name="展开素材回收站", default=False)
 
     stitch_clips: CollectionProperty(type=AIAnimStitchClipItem)
-    stitch_active_index: IntProperty(name="队列选中索引", default=0)
+    stitch_active_index: IntProperty(name="队列选中索引", default=0, min=0)
+    stitch_show_library: BoolProperty(name="展开动捕素材库", default=True)
+    stitch_show_queue: BoolProperty(name="展开拼接队列", default=True)
+    stitch_show_projects: BoolProperty(name="展开拼接工程", default=True)
+    stitch_library_rows: IntProperty(name="素材库显示行数", default=6, min=3, max=40)
+    stitch_queue_rows: IntProperty(name="队列显示行数", default=8, min=3, max=60,
+        description="仅改变列表可视高度，不限制队列总段数")
+    stitch_queue_search: StringProperty(name="搜索队列", default="")
+    stitch_library_search: StringProperty(name="搜索素材库", default="")
+    stitch_jump_index: IntProperty(name="跳转段号", default=1, min=1)
+    stitch_recipe_name: StringProperty(name="方案名称", default="长动作")
+    stitch_recipes: CollectionProperty(type=AIAnimStitchRecipeItem)
+    stitch_recipe_index: IntProperty(name="方案索引", default=0, min=0)
+    stitch_director_append: BoolProperty(name="AI排片追加", default=True,
+        description="开启则AI排片追加到现有队列；关闭则先备份旧队列再替换")
+
 
     stitch_start_frame: IntProperty(
         name="起始帧",
@@ -374,6 +409,12 @@ class AIKeyframeAnimatorSceneProps(bpy.types.PropertyGroup):
         precision=1,
     )
 
+    stitch_search_frames: IntProperty(name="相位搜索范围", default=12, min=0, max=60,
+        description="智能/交叉模式每个接缝允许额外裁切的头尾总帧数，各片段最多三分之一；0 禁用自动裁切")
+    stitch_adaptive_transition: BoolProperty(name="自适应过渡", default=True,
+        description="智能和交叉模式优先短过渡，桥接帧数保持不变")
+    stitch_foot_lock: BoolProperty(name="接缝支撑脚锁定", default=True,
+        description="仅对接缝附近检测到的低速支撑脚实施有限双骨骼 IK 修正；腾空脚不锁定")
     stitch_auto_ground_seams: BoolProperty(
         name="接缝防穿地贴合",
         description="在过渡接缝区自动修正脚底高度，防止交叉融合时脚掌陷入地面",
@@ -447,8 +488,8 @@ class AIKeyframeAnimatorSceneProps(bpy.types.PropertyGroup):
 
     t2m_append_to_queue: BoolProperty(
         name="追加到现有拼接队列",
-        description="勾选则追加到下方现有队列末尾（可与 FlowHMR/Mixamo 动作混拼）；取消则替换队列",
-        default=False,
+        description="勾选则追加到下方现有队列末尾；取消则自动备份旧队列后替换",
+        default=True,
     )
 
     show_t2m_settings: BoolProperty(

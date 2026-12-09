@@ -11,9 +11,26 @@ from bpy.props import CollectionProperty, EnumProperty, IntProperty, StringPrope
 from .llm_client import LLMClientError, call_chat_completion, extract_json_from_text
 from .motion_stitcher import ClipSpec, scan_motion_library, stitch_motion_clips
 from .preferences import get_addon_preferences
+from .library_removal import filter_entries
+from .queue_projects import backup_queue, bake_current_queue, normalize_clip
+
+
+def _filter_rows(ui, items, search, numbered=False):
+    search = search.strip().casefold()
+    if not search:
+        return [], []
+    flags = []
+    for i, item in enumerate(items):
+        text = (item.name + " " + item.filepath).casefold()
+        match = search in text or (numbered and search == str(i+1))
+        flags.append(ui.bitflag_filter_item if match else 0)
+    return flags, []
 
 
 class AI_ANIM_UL_library_clips(bpy.types.UIList):
+    def filter_items(self, context, data, propname):
+        return _filter_rows(self, getattr(data, propname), data.stitch_library_search)
+
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
         if self.layout_type in {"DEFAULT", "COMPACT"}:
             row = layout.row(align=True)
@@ -26,16 +43,22 @@ class AI_ANIM_UL_library_clips(bpy.types.UIList):
             row.label(text=item.name, icon=ic)
             op = row.operator("ai_anim.add_library_clip_to_queue", text="", icon="ADD")
             op.library_index = index
+            row.operator_context = "INVOKE_DEFAULT"
+            remove = row.operator("ai_anim.remove_library_clip", text="", icon="TRASH")
+            remove.filepath = item.filepath
         elif self.layout_type == "GRID":
             layout.alignment = "CENTER"
             layout.label(text=item.name)
 
 
 class AI_ANIM_UL_stitch_clips(bpy.types.UIList):
+    def filter_items(self, context, data, propname):
+        return _filter_rows(self, getattr(data, propname), data.stitch_queue_search, True)
+
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
         if self.layout_type in {"DEFAULT", "COMPACT"}:
             row = layout.row(align=True)
-            mode_tag = "融" if item.blend_mode == "CROSSFADE" else "桥"
+            mode_tag = {"SMART":"智","CROSSFADE":"融","BRIDGE":"桥"}.get(item.blend_mode,"智")
             info = f"[{index + 1}] {item.name}"
             meta = f"{item.speed:.1f}x" if index == 0 else f"{mode_tag}{item.blend_frames}f·{item.speed:.1f}x"
             row.label(text=info, icon="ANIM_DATA")
@@ -59,7 +82,7 @@ class AI_ANIM_OT_scan_motion_folder(bpy.types.Operator):
             self.report({"WARNING"}, "请先选择动作库目录（例如 FlowHMR 的 output/web_jobs）。")
             return {"CANCELLED"}
 
-        found = scan_motion_library(folder)
+        found = filter_entries(props, scan_motion_library(folder))
         props.library_clips.clear()
         for entry in found:
             item = props.library_clips.add()
@@ -100,6 +123,7 @@ class AI_ANIM_OT_add_library_clip_to_queue(bpy.types.Operator):
         dst.name = src.name
         dst.filepath = src.filepath
         props.stitch_active_index = len(props.stitch_clips) - 1
+        props.stitch_queue_search = ""
         props.stitch_status = f"已加入队列：{dst.name}（共 {len(props.stitch_clips)} 段）"
         return {"FINISHED"}
 
@@ -122,6 +146,7 @@ class AI_ANIM_OT_queue_all_exports(bpy.types.Operator):
             dst.name = src.name
             dst.filepath = src.filepath
         props.stitch_active_index = len(props.stitch_clips) - 1
+        props.stitch_queue_search = ""
         props.stitch_status = f"已批量加入 {len(chosen)} 段动作到拼接队列！"
         self.report({"INFO"}, props.stitch_status)
         return {"FINISHED"}
@@ -145,13 +170,14 @@ class AI_ANIM_OT_add_clip_files(bpy.types.Operator):
         added = 0
         for f_elem in self.files:
             fp = str(Path(self.directory) / f_elem.name)
-            if Path(fp).is_file():
+            if Path(fp).is_file() and not fp.lower().endswith(".aistitch.json"):
                 dst = props.stitch_clips.add()
                 dst.name = Path(fp).stem
                 dst.filepath = fp
                 added += 1
         if added:
             props.stitch_active_index = len(props.stitch_clips) - 1
+            props.stitch_queue_search = ""
             props.stitch_status = f"已添加 {added} 个动作文件（队列共 {len(props.stitch_clips)} 段）"
         return {"FINISHED"}
 
@@ -160,6 +186,7 @@ class AI_ANIM_OT_edit_stitch_queue(bpy.types.Operator):
     bl_idname = "ai_anim.edit_stitch_queue"
     bl_label = "编辑拼接队列"
     bl_description = "上移、下移、复制、删除或清空拼接队列中的动作片段"
+    bl_options = {"REGISTER", "UNDO"}
 
     action: EnumProperty(
         items=[
@@ -168,9 +195,17 @@ class AI_ANIM_OT_edit_stitch_queue(bpy.types.Operator):
             ("DUPLICATE", "复制", ""),
             ("REMOVE", "删除", ""),
             ("CLEAR", "清空", ""),
+            ("FIRST", "首段", ""),
+            ("LAST", "末段", ""),
+            ("JUMP", "跳转到段号", ""),
         ],
         default="REMOVE",
     )
+
+    def invoke(self, context, event):
+        if self.action == "CLEAR" and context.scene.ai_keyframe_animator.stitch_clips:
+            return context.window_manager.invoke_confirm(self, event)
+        return self.execute(context)
 
     def execute(self, context):
         props = context.scene.ai_keyframe_animator
@@ -178,9 +213,24 @@ class AI_ANIM_OT_edit_stitch_queue(bpy.types.Operator):
         idx = props.stitch_active_index
 
         if self.action == "CLEAR":
+            if not n:
+                return {"CANCELLED"}
+            try:
+                backup_queue(context, "清空前备份")
+            except Exception as exc:
+                self.report({"ERROR"}, f"备份失败，未清空：{exc}")
+                return {"CANCELLED"}
             props.stitch_clips.clear()
             props.stitch_active_index = 0
-            props.stitch_status = "已清空拼接队列。"
+            props.stitch_queue_search = ""
+            props.stitch_status = "已清空拼接队列，旧队列可在拼接工程中恢复。"
+            return {"FINISHED"}
+
+        if self.action in {"FIRST", "LAST", "JUMP"}:
+            if not n:
+                return {"CANCELLED"}
+            props.stitch_queue_search = ""
+            props.stitch_active_index = 0 if self.action == "FIRST" else n-1 if self.action == "LAST" else min(n-1,max(0,props.stitch_jump_index-1))
             return {"FINISHED"}
 
         if n == 0 or idx < 0 or idx >= n:
@@ -206,6 +256,7 @@ class AI_ANIM_OT_edit_stitch_queue(bpy.types.Operator):
             dst.align_yaw = src.align_yaw
             props.stitch_clips.move(len(props.stitch_clips) - 1, idx + 1)
             props.stitch_active_index = idx + 1
+            props.stitch_queue_search = ""
         elif self.action == "REMOVE":
             props.stitch_clips.remove(idx)
             props.stitch_active_index = max(0, min(idx, len(props.stitch_clips) - 1))
@@ -257,7 +308,7 @@ class AI_ANIM_OT_stitch_clips(bpy.types.Operator):
         ]
 
         try:
-            report = stitch_motion_clips(
+            report = bake_current_queue(
                 context=context,
                 target_arm=target_arm,
                 clips=specs,
@@ -266,19 +317,30 @@ class AI_ANIM_OT_stitch_clips(bpy.types.Operator):
                 auto_ground_seams=bool(props.stitch_auto_ground_seams),
                 keep_start_at_current_pos=bool(props.stitch_keep_current_pos),
                 arm_spread_deg=float(props.stitch_arm_spread_deg),
+                search_frames=int(props.stitch_search_frames),
+                adaptive_transition=bool(props.stitch_adaptive_transition),
+                foot_lock=bool(props.stitch_foot_lock),
             )
         except Exception as exc:
             props.stitch_status = f"拼接失败：{exc}"
             self.report({"ERROR"}, props.stitch_status)
             return {"CANCELLED"}
 
-        seams_str = f"，接缝帧 {report.seam_frames}" if report.seam_frames else ""
+        seams_str = f"，{len(report.seam_frames)} 个接缝" if report.seam_frames else ""
         msg = (
             f"拼接成功！共 {report.clips_stitched} 段 → 帧 {report.frame_start}~{report.frame_end} "
             f"（{report.total_frames} 帧 / {report.bones_animated} 根骨骼{seams_str}）"
         )
+        if report.warnings:
+            msg += " | " + "；".join(report.warnings[:4])
+            for warning in report.warnings:
+                print("[AI Motion Stitch]", warning)
+        if not any("方案自动存档失败" in warning for warning in report.warnings):
+            msg += "；方案和独立成品 Action 已自动存档。"
+        else:
+            msg += "；成品 Action 已保存，请手动保存方案。"
         props.stitch_status = msg
-        self.report({"INFO"}, msg)
+        self.report({"INFO"}, props.stitch_status)
         return {"FINISHED"}
 
 
@@ -310,7 +372,7 @@ class AI_ANIM_OT_ai_direct_clips(bpy.types.Operator):
             "and the user's cinematic story description, choose the best sequence of clips (clips may repeat), "
             "and choose smooth transition settings for each clip.\n"
             'Return ONLY strict JSON: {"summary": "简短中文排片说明", "sequence": '
-            '[{"id": 0, "speed": 1.0, "blend_frames": 18, "blend_mode": "CROSSFADE", "align_position": true, "align_yaw": true}]}'
+            '[{"id": 0, "speed": 1.0, "blend_frames": 10, "blend_mode": "SMART", "align_position": true, "align_yaw": true}]}'
         )
         user_msg = (
             f"AVAILABLE MOTION CLIPS:\n{json.dumps(catalog, ensure_ascii=False)}\n\n"
@@ -337,28 +399,43 @@ class AI_ANIM_OT_ai_direct_clips(bpy.types.Operator):
             self.report({"ERROR"}, props.stitch_status)
             return {"CANCELLED"}
 
-        props.stitch_clips.clear()
-        added = 0
-        for step in seq:
-            if not isinstance(step, dict):
-                continue
-            cid = int(step.get("id", -1))
-            if cid < 0 or cid >= len(props.library_clips):
-                continue
-            src = props.library_clips[cid]
-            dst = props.stitch_clips.add()
-            dst.name = src.name
-            dst.filepath = src.filepath
-            dst.speed = max(0.25, min(3.0, float(step.get("speed", 1.0))))
-            dst.blend_frames = max(0, min(60, int(step.get("blend_frames", 18))))
-            bm = str(step.get("blend_mode", "CROSSFADE")).upper()
-            dst.blend_mode = bm if bm in {"CROSSFADE", "BRIDGE"} else "CROSSFADE"
-            dst.align_position = bool(step.get("align_position", True))
-            dst.align_yaw = bool(step.get("align_yaw", True))
-            added += 1
+        entries = []
+        try:
+            for step in seq:
+                if not isinstance(step, dict):
+                    continue
+                cid = int(step.get("id", -1))
+                if cid < 0 or cid >= len(props.library_clips):
+                    continue
+                src = props.library_clips[cid]
+                bm = str(step.get("blend_mode", "SMART")).upper()
+                entries.append(normalize_clip({
+                    "name": src.name, "filepath": src.filepath,
+                    "speed": max(0.25, min(3.0, float(step.get("speed", 1.0)))),
+                    "blend_frames": max(0, min(60, int(step.get("blend_frames", 10)))),
+                    "blend_mode": bm if bm in {"SMART", "CROSSFADE", "BRIDGE"} else "SMART",
+                    "align_position": bool(step.get("align_position", True)),
+                    "align_yaw": bool(step.get("align_yaw", True)),
+                }))
+            if not entries:
+                raise ValueError("AI 返回的片段编号全部无效")
+            if not props.stitch_director_append:
+                backup_queue(context, "AI排片替换前")
+        except Exception as exc:
+            self.report({"ERROR"}, f"排片未修改现有队列：{exc}")
+            return {"CANCELLED"}
 
-        props.stitch_active_index = 0
+        if not props.stitch_director_append:
+            props.stitch_clips.clear()
+        first = len(props.stitch_clips)
+        for entry in entries:
+            dst = props.stitch_clips.add()
+            for key, value in entry.items():
+                setattr(dst, key, value)
+        props.stitch_active_index = first
+        props.stitch_queue_search = ""
         summary = str(parsed.get("summary", "")).strip()
-        props.stitch_status = f"AI 排片完成（{added} 段）：{summary}" if summary else f"AI 排片完成：已自动排入 {added} 段动作，点击下方一键无缝拼接即可！"
+        mode = "追加" if props.stitch_director_append else "替换（旧队列已备份）"
+        props.stitch_status = f"AI排片{mode}：新增 {len(entries)} 段，队列共 {len(props.stitch_clips)} 段。{summary}"
         self.report({"INFO"}, props.stitch_status)
         return {"FINISHED"}

@@ -43,8 +43,48 @@ def _on_t2m_provider_update(self, _context) -> None:
     preset = T2M_PROVIDER_PRESETS.get(self.t2m_provider)
     if not preset:
         return
-    if self.t2m_provider != "HY_MOTION_CUSTOM":
+    # Keep legacy field for migration; new providers have independent URLs.
+    if not self.is_property_set("t2m_base_url"):
         self.t2m_base_url = preset["base_url"]
+
+
+def draw_t2m_settings(layout,prefs):
+    layout.prop(prefs,"t2m_provider",text="引擎")
+    provider=prefs.t2m_provider
+    if provider=="HY_MOTION_HF_OFFICIAL":
+        layout.prop(prefs,"t2m_auth_token",text="本人 HF Token")
+        layout.prop(prefs,"t2m_fallback_backend")
+        layout.label(text="HF 免费 GPU 有配额；可配置独立魔搭/本地备用。",icon="INFO")
+    elif provider=="HY_MOTION_CUSTOM":
+        layout.prop(prefs,"t2m_custom_url",text="服务地址")
+        layout.prop(prefs,"t2m_custom_token",text="服务 Token")
+        layout.label(text="使用本人有授权的独立服务；费用依服务商。",icon="INFO")
+    fallback=prefs.t2m_fallback_backend if provider=="HY_MOTION_HF_OFFICIAL" else "OFF"
+    local_modes={provider,fallback}
+    if "HY_MOTION_MODELSCOPE" in local_modes:
+        layout.prop(prefs,"t2m_ms_url",text="魔搭运行地址")
+        layout.prop(prefs,"t2m_ms_key",text="创空间访问密钥")
+        layout.prop(prefs,"t2m_ms_model")
+        layout.prop(prefs,"t2m_ms_timeout")
+        layout.label(text="先部署配套创空间；不是魔搭账号 Token。",icon="INFO")
+        layout.label(text="魔搭也有算力限制，可能产生云资源费用。",icon="INFO")
+    if "HY_MOTION_LOCAL_BRIDGE" in local_modes:
+        layout.prop(prefs,"t2m_bridge_url")
+    if "HY_MOTION_COMFYUI" in local_modes:
+        layout.prop(prefs,"t2m_comfy_url")
+        layout.prop(prefs,"t2m_gguf_name")
+    if local_modes & {"HY_MOTION_LOCAL_BRIDGE","HY_MOTION_COMFYUI"}:
+        layout.prop(prefs,"t2m_local_model")
+        layout.prop(prefs,"t2m_local_timeout")
+        layout.label(text="需先安装模型并启动本机服务。",icon="INFO")
+    if provider in {"HY_MOTION_HF_OFFICIAL","HY_MOTION_CUSTOM","HY_MOTION_MODELSCOPE"}:
+        layout.prop(prefs,"t2m_proxy_url",text="代理")
+    layout.prop(prefs,"t2m_direct_english")
+    layout.prop(prefs,"t2m_cfg_scale",text="CFG")
+    layout.prop(prefs,"t2m_cache_dir",text="保存库")
+    layout.operator("ai_anim.test_t2m_connection",text="测试当前后端",icon="PLUGIN").test_backup=False
+    if fallback!="OFF":
+        layout.operator("ai_anim.test_t2m_connection",text="测试备用后端",icon="PLUGIN").test_backup=True
 
 
 class AIKeyframeAnimatorPreferences(bpy.types.AddonPreferences):
@@ -133,15 +173,12 @@ class AIKeyframeAnimatorPreferences(bpy.types.AddonPreferences):
     # ===== v2.1 HY-Motion 1.0 Cloud / Self-Hosted Text-to-Motion Settings =====
     t2m_provider: EnumProperty(
         name="文生动作引擎",
-        description="选择 HY-Motion 1.0 官方云端空间或自定义 Gradio 服务地址",
+        description="选择官方云端、魔搭创空间、本机 HY-Motion / ComfyUI 或独立 Gradio 服务",
         items=get_t2m_provider_enum_items(),
         default="HY_MOTION_HF_OFFICIAL",
         update=_on_t2m_provider_update,
     )
 
-    t2m_local_model: EnumProperty(name="本地动作模型",items=[("HY-Motion-1.0-Lite","Lite","轻量版"),("HY-Motion-1.0","Standard","标准版")],default="HY-Motion-1.0-Lite")
-    t2m_gguf_name: StringProperty(name="ComfyUI GGUF 文件名",default="Qwen3-8B-Q4_K_M.gguf")
-    t2m_local_timeout: IntProperty(name="本地推理等待上限（秒）",default=3600,min=60,max=86400)
     t2m_base_url: StringProperty(
         name="HY-Motion 服务地址",
         description="HY-Motion 1.0 Gradio 服务根地址（官方云端 https://tencent-hy-motion-1-0.hf.space 或自建地址）",
@@ -150,10 +187,38 @@ class AIKeyframeAnimatorPreferences(bpy.types.AddonPreferences):
 
     t2m_auth_token: StringProperty(
         name="访问 Token (可选)",
-        description="使用官方 HuggingFace Space 时填写免费 HF Token (hf_...) 可使用账号 GPU 配额（仍有限制）；也可通过环境变量 HF_TOKEN 提供",
+        description="官方 Hugging Face 账号的 Token（账号仍有 GPU 配额）；可通过 HF_TOKEN 环境变量配置",
         default="",
         subtype="PASSWORD",
     )
+
+    t2m_custom_token: StringProperty(name="独立服务 Token", default="", subtype="PASSWORD",
+        description="只发送到自定义 Gradio 地址，不与 Hugging Face 共用")
+    t2m_custom_url: StringProperty(name="独立服务地址",default="http://127.0.0.1:7860",
+        description="自己或有授权的 HY-Motion Gradio 根地址")
+    t2m_bridge_url: StringProperty(name="本地桥接地址",default="http://127.0.0.1:7861")
+    t2m_comfy_url: StringProperty(name="本地 ComfyUI 地址",default="http://127.0.0.1:8188")
+    t2m_local_model: EnumProperty(name="本地动作模型",items=[
+        ("HY-Motion-1.0-Lite","Lite","轻量模型"),
+        ("HY-Motion-1.0","Standard","标准模型")],default="HY-Motion-1.0-Lite")
+    t2m_gguf_name: StringProperty(name="ComfyUI GGUF 文件名",default="Qwen3-8B-Q4_K_M.gguf")
+    t2m_local_timeout: IntProperty(name="本地等待上限(秒)",default=3600,min=60,max=86400)
+    t2m_ms_url: StringProperty(name="魔搭创空间运行地址",default="",
+        description="部署后的 Gradio HTTPS 根地址，从创空间 API 页面复制；不是 modelscope.cn/studios 项目链接")
+    t2m_ms_key: StringProperty(name="创空间独立访问密钥",default="",subtype="PASSWORD",
+        description="对应创空间密文 AI_MOTION_ACCESS_KEY；不填写 HF、DeepSeek 或魔搭账号 Token")
+    t2m_ms_model: EnumProperty(name="魔搭动作模型",items=[
+        ("HY-Motion-1.0-Lite","Lite","轻量版，需足够云端显存"),
+        ("HY-Motion-1.0","Standard","标准版，需足够云端显存")],default="HY-Motion-1.0-Lite")
+    t2m_ms_timeout: IntProperty(name="魔搭等待上限(秒)",default=900,min=60,max=7200)
+    t2m_fallback_backend: EnumProperty(name="云端额度不足时",items=[
+        ("OFF","停止并提示","不会自动向其他服务提交"),
+        ("HY_MOTION_LOCAL_BRIDGE","切换本地官方桥接","只在明确的配额不足时使用已配置本地服务"),
+        ("HY_MOTION_COMFYUI","切换本地 ComfyUI","只在明确的配额不足时使用已配置本地服务"),
+        ("HY_MOTION_MODELSCOPE","切换魔搭创空间","仅使用已配置且获授权的魔搭服务；算力费用与额度由部署者负责")],
+        default="OFF")
+    t2m_direct_english: BoolProperty(name="直接英文提示词（免导演 API）",default=False,
+        description="不请求 DeepSeek；单段英文直接推理，长动作每行一个英文片段，使用设定时长")
 
     t2m_cfg_scale: FloatProperty(
         name="引导强度 (CFG)",
@@ -231,22 +296,56 @@ class AIKeyframeAnimatorPreferences(bpy.types.AddonPreferences):
         )
 
     def build_t2m_config(self, fallback_dir: str = "") -> T2MConfig:
-        """Build a `T2MConfig` for HY-Motion 1.0 Gradio API."""
-        tok = resolve_t2m_token(self.t2m_auth_token, self.t2m_provider)
-        cdir = bpy.path.abspath(self.t2m_cache_dir).strip() if self.t2m_cache_dir else ""
+        backend = self.t2m_provider
+        if backend == "HY_MOTION_HF_OFFICIAL":
+            base=T2M_PROVIDER_PRESETS[backend]["base_url"]
+            token=resolve_t2m_token(self.t2m_auth_token,backend)
+        elif backend == "HY_MOTION_MODELSCOPE":
+            base=self.t2m_ms_url.strip()
+            token=self.t2m_ms_key.strip()
+        elif backend == "HY_MOTION_CUSTOM":
+            # Preserve older address settings when possible. Custom auth is separate.
+            base=self.t2m_custom_url.strip()
+            if self.t2m_base_url.strip() and self.t2m_base_url.strip()!=T2M_PROVIDER_PRESETS["HY_MOTION_HF_OFFICIAL"]["base_url"]:
+                old=self.t2m_base_url.strip()
+                if old not in {T2M_PROVIDER_PRESETS["HY_MOTION_LOCAL_BRIDGE"]["base_url"],T2M_PROVIDER_PRESETS["HY_MOTION_COMFYUI"]["base_url"]}:
+                    if not self.is_property_set("t2m_custom_url"):
+                        self.t2m_custom_url=old
+                        base=old
+            token=resolve_t2m_token(self.t2m_custom_token,backend)
+        else:
+            field="t2m_bridge_url" if backend=="HY_MOTION_LOCAL_BRIDGE" else "t2m_comfy_url"
+            base=getattr(self,field).strip()
+            old=self.t2m_base_url.strip()
+            if not self.is_property_set(field) and old:
+                from .local_motion_backends import local_url, BackendError
+                try:
+                    candidate=local_url(old)
+                    other="HY_MOTION_COMFYUI" if backend=="HY_MOTION_LOCAL_BRIDGE" else "HY_MOTION_LOCAL_BRIDGE"
+                    if candidate != T2M_PROVIDER_PRESETS[other]["base_url"]:
+                        base=candidate
+                        setattr(self,field,base)
+                except BackendError:
+                    pass
+            token=""
+        fallback=self.t2m_fallback_backend if backend=="HY_MOTION_HF_OFFICIAL" else "OFF"
+        backup_url=self.t2m_bridge_url.strip() if fallback=="HY_MOTION_LOCAL_BRIDGE" else self.t2m_comfy_url.strip() if fallback=="HY_MOTION_COMFYUI" else ""
+        if fallback=="HY_MOTION_MODELSCOPE":
+            backup_url=self.t2m_ms_url.strip()
+        cdir=bpy.path.abspath(self.t2m_cache_dir).strip() if self.t2m_cache_dir else ""
         if not cdir and fallback_dir:
-            cdir = bpy.path.abspath(fallback_dir).strip()
-        return T2MConfig(
-            base_url=self.t2m_base_url.strip(),
-            auth_token=tok,
-            cfg_scale=float(self.t2m_cfg_scale),
-            timeout=float(self.t2m_local_timeout) if self.t2m_provider in {"HY_MOTION_LOCAL_BRIDGE","HY_MOTION_COMFYUI"} else max(180.0,float(self.timeout)),
-            cache_dir=cdir,
-            backend=self.t2m_provider,
-            local_model=self.t2m_local_model,
-            gguf_name=self.t2m_gguf_name,
-            proxy_url="DIRECT" if self.t2m_provider in {"HY_MOTION_LOCAL_BRIDGE","HY_MOTION_COMFYUI"} else self.t2m_proxy_url.strip(),
-        )
+            cdir=bpy.path.abspath(fallback_dir).strip()
+        local_backend=backend in {"HY_MOTION_LOCAL_BRIDGE","HY_MOTION_COMFYUI"}
+        return T2MConfig(base_url=base,auth_token=token,backend=backend,
+                         cfg_scale=float(self.t2m_cfg_scale),
+                         timeout=float(self.t2m_ms_timeout) if backend=="HY_MOTION_MODELSCOPE" else float(self.t2m_local_timeout) if local_backend else max(180.0,float(self.timeout)),
+                         cache_dir=cdir,local_model=self.t2m_ms_model if backend=="HY_MOTION_MODELSCOPE" else self.t2m_local_model,
+                         gguf_name=self.t2m_gguf_name,
+                         fallback_backend=fallback,fallback_url=backup_url,
+                         fallback_timeout=float(self.t2m_ms_timeout) if fallback=="HY_MOTION_MODELSCOPE" else float(self.t2m_local_timeout),
+                         fallback_auth_token=self.t2m_ms_key.strip() if fallback=="HY_MOTION_MODELSCOPE" else "",
+                         fallback_model=self.t2m_ms_model if fallback=="HY_MOTION_MODELSCOPE" else "",
+                         proxy_url="DIRECT" if local_backend else self.t2m_proxy_url.strip())
 
     def build_flowhmr_config(self, fallback_dir: str = "") -> FlowHMRConfig:
         """Build a `FlowHMRConfig` for local FlowHMR Streamable HTTP MCP."""
@@ -309,26 +408,8 @@ class AIKeyframeAnimatorPreferences(bpy.types.AddonPreferences):
 
         # HY-Motion 1.0 Text-to-Motion settings box
         t2m_box = layout.box()
-        t2m_box.label(text="文生真动捕引擎（腾讯 HY-Motion 1.0 云端 / 自建）", icon="ARMATURE_DATA")
-        t2m_box.prop(self, "t2m_provider")
-        t2m_box.prop(self, "t2m_base_url")
-        if self.t2m_provider in {"HY_MOTION_LOCAL_BRIDGE","HY_MOTION_COMFYUI"}:
-            t2m_box.prop(self,"t2m_local_timeout")
-            t2m_box.prop(self,"t2m_local_model")
-            if self.t2m_provider=="HY_MOTION_COMFYUI":t2m_box.prop(self,"t2m_gguf_name")
-        else:t2m_box.prop(self, "t2m_auth_token")
-        resolved_t2m_tok = resolve_t2m_token(self.t2m_auth_token, self.t2m_provider)
-        if not self.t2m_auth_token and resolved_t2m_tok:
-            t2m_box.label(text="已自动检测到环境变量中的 HuggingFace / HY-Motion Token", icon="CHECKMARK")
-        elif not resolved_t2m_tok and "hf.space" in self.t2m_base_url.lower():
-            t2m_box.label(text="提示: 填写免费 HuggingFace Token (hf_...) 可使用账号配额（仍有限制）", icon="INFO")
-        t2m_row = t2m_box.row(align=True)
-        t2m_row.prop(self, "t2m_cfg_scale")
-        t2m_row.prop(self, "t2m_cache_dir")
-        t2m_box.prop(self, "t2m_proxy_url")
-        test_t2m_row = t2m_box.row(align=True)
-        test_t2m_row.scale_y = 1.2
-        test_t2m_row.operator("ai_anim.test_t2m_connection", text="测试 HY-Motion 服务连接", icon="PLUGIN")
+        t2m_box.label(text="文字生成动作：多后端", icon="ARMATURE_DATA")
+        draw_t2m_settings(t2m_box,self)
 
         # FlowHMR Local MCP settings box
         fh_box = layout.box()

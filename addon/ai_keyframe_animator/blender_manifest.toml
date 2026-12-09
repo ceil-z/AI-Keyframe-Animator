@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "ai_keyframe_animator"
-version = "4.1.0"
+version = "4.2.0"
 name = "AI Keyframe Animator (Unified Motion Studio)"
 tagline = "AI motion capture, stitching and universal rigid prop interaction"
 maintainer = "AI Keyframe Animator Contributors"

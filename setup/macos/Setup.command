@@ -1,10 +1,10 @@
 #!/bin/bash
-# AI Keyframe Animator 4.1.0, macOS. Run in Terminal after extracting the entire archive.
+# AI Keyframe Animator 4.2.0, macOS. Run in Terminal after extracting the entire archive.
 set -euo pipefail
 SOURCE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$HOME/Library/Application Support/AIKeyframeAnimator"
-ADDON="ai_keyframe_animator-4.1.0-blender42plus.zip"
-LEGACY="ai_keyframe_animator-4.1.0-legacy36_41.zip"
+ADDON="ai_keyframe_animator-4.2.0-blender42plus.zip"
+LEGACY="ai_keyframe_animator-4.2.0-legacy36_41.zip"
 mkdir -p "$ROOT/runtime"
 if [ "$SOURCE" != "$ROOT" ]; then
   for f in Setup.command StartBackend.command "$ADDON" "$LEGACY" README.md README_zh.md USER_GUIDE_zh.md USER_GUIDE_en.md PUBLISH_zh.md PUBLISH_en.md; do cp "$SOURCE/$f" "$ROOT/$f"; done
@@ -113,7 +113,7 @@ comfy_existing() {
 # Persist a profile only if missing; don't reset an existing local backend.
 if [ ! -f "$ROOT/setup.json" ];then profile blender "$B";fi
 while true;do
-  printf '\nAI Keyframe Animator 4.1.0 — macOS setup\n'
+  printf '\nAI Keyframe Animator 4.2.0 — macOS setup\n'
   printf '%s\n' "1 Hardware/status" "2 Cloud HY-Motion" "3 FlowHMR upstream / browser video demo" "4 Experimental official CPU (Apple Silicon)" "5 Experimental integration into existing ComfyUI" "6 Install/update Blender add-on" "7 Start local backend" "8 Change model storage directory" "9 Select another Blender" "0 Exit"
   printf "Choice (Enter = quick setup using current profile): "
   IFS= read -r opt || exit 0

@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.2.0 — integration preview
+
+- Merge 3.3.6 motion generation, smart stitching, editable recipes and recoverable library removal into 4.1.0 cross-platform distribution.
+- Add ModelScope deploy archive and optional explicit quota fallback, separate credentials and backend URLs.
+- Retain legacy and extension packaging, backend center, Windows/macOS installer and CI. Fix RNA property annotations and setup profile routing.
+- Bilingual docs and existing-repository update instructions; no claims of completed GPU or Blender validation.
+
 ## 4.1.0 — cross-platform preview
 
 - Windows quick setup, Blender version selection and separate legacy/extension archives.

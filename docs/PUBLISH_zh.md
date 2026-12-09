@@ -1,44 +1,58 @@
-# 将项目发布到你自己的 GitHub
+# 更新 ceil-z/AI-Keyframe-Animator
 
-本源码包已准备好，但未上传任何 GitHub 账号。你需要在自己的电脑登录 GitHub。先确认你拥有源代码的再分发权利，尤其不要上传原始个人模型、视频、私密资料或 API Key。
+适用于已有仓库。源码包基于提供的 4.1.0 快照与 3.3.6 功能合并；未核实远端最新 commit、默认分支和标签。先确认远端仍适合 4.2.0，若标签已存在或版本更高，调整 VERSION、manifest、bl_info、脚本及文档，重新构建，勿覆盖旧 tag。需要仓库写权限；没有权限则 fork 后提 PR。不要在已有仓库执行首次发布脚本。
 
-## 方式一：首次发布辅助脚本
+## 推荐：先建立分支，再合并 PR
 
-安装 Git：https://git-scm.com/downloads
-安装 GitHub CLI：https://cli.github.com/
-如果 Git 未设置提交者身份，先在终端执行 `git config --global user.name "你的名字"`、`git config --global user.email "你的 GitHub 提交邮箱"`（可用 GitHub noreply 邮箱）。
-
-完整解压源码 ZIP，打开其 `AI-Keyframe-Animator` 目录。Windows 双击 `Publish-GitHub.cmd`；macOS 双击 `Publish-GitHub.command` 或运行 `bash ./Publish-GitHub.command`。按提示在浏览器认证 GitHub（脚本不索取 PAT），输入仓库名、可见性，确认 YES。默认 private，明确选择 public 才公开。脚本面向新仓库，已有 .git 时退出，不覆盖旧仓库。
-
-脚本提交源码、创建仓库、推送 main 和 `v4.1.0` tag。GitHub Actions 全部测试通过才发布预览版 Release；若失败，去 Actions 查看失败日志修复。GitHub 组织可能需要额外工作流权限审批。
-
-## 方式二：使用 GitHub CLI 手动发布
-
-在源码根目录，先检查将上传的文件，然后：
+1. 安装 Git 和 Python 3.11+。解压本包，记下其中 `AI-Keyframe-Animator` 源码目录的绝对路径。登录 GitHub 或使用 GitHub Desktop/CLI 完成自己的认证。
+2. 在源码目录外新建工作区，执行（如果默认分支不是 main，使用实际分支）：
 
 ```bash
-gh auth login --hostname github.com --git-protocol https --web
-gh auth setup-git
-git init -b main
-git add .
-git status --short
-git commit -m "Initial cross-platform preview"
-gh repo create AI-Keyframe-Animator --source=. --public --remote=origin --push
-git tag v4.1.0
-git push origin v4.1.0
+git clone https://github.com/ceil-z/AI-Keyframe-Animator.git
+cd AI-Keyframe-Animator
+git fetch --tags
+git tag --list v4.2.0
+git switch -c release/v4.2.0
 ```
 
-需要私有仓库时用 `--private` 替换 `--public`。如果仓库已存在，不重新创建：先正确设置 remote（确认目标 URL），再提交/推送；不要 force push，不要覆盖已经发布的 tag。
+3. 以下命令中的路径指向解压的源码目录（不是刚 clone 的目录）。先预览，确认后加 --apply。脚本不删除仓库额外文件、不提交、不推送；如果远端已有更晚修改，必须审查冲突，不要盲目覆盖。
 
-## 手工 Release 备用
+```bash
+python "<解压源码目录>/scripts/stage_existing_update.py" .
+python "<解压源码目录>/scripts/stage_existing_update.py" . --apply
+git status --short
+git diff --stat
+git diff
+python -m pip install numpy
+python -m unittest discover -s tests
+python scripts/build_release.py
+```
 
-在 GitHub 仓库 Releases → Draft a new release，选择现有 `v4.1.0` tag，填写 RELEASE_NOTES.md，勾选 pre-release，上传预先生成的四个 ZIP、USER_GUIDE_zh.md、USER_GUIDE_en.md 和 SHA256SUMS.txt。如果 CI 失败，先判断失败原因；不要把失败或未经验证的构建标为稳定版。
+4. 审核源代码与许可证，确认无 API Key 或私人文件。提交审核分支：
 
-自动构建只需 Python 3.11+：
-`python scripts/build_release.py`。输出在 `dist/`，每次打包使用相同源码；脚本扫描常见密钥格式，但不能替代人工审查。源 ZIP 与 Release ZIP 不同：Release ZIP 给终端用户，源 ZIP 给维护者。
+```bash
+git add .
+git diff --cached --stat
+git commit -m "Release 4.2.0 preview: multi-backend motion studio"
+git push -u origin release/v4.2.0
+```
 
-## 后续更新
+5. 打开 https://github.com/ceil-z/AI-Keyframe-Animator/pulls 创建 PR（base 为实际默认分支，compare 为 release/v4.2.0）。检查 Actions，确认后合并。
+6. 更新到合并后的 main，再建立并推送版本标签（若已存在，停止）：
 
-更新 VERSION、manifest 和 legacy bl_info，并同步安装脚本、文件名及文档版本；运行测试和构建；提交后新建新版本 tag（不能重复使用旧 tag）。完整 CI 通过后发布。Windows/macOS 模型安装是联网引导，CI 不下载模型和授权权重，不证明实际模型推理成功。
+```bash
+git switch main
+git pull --ff-only
+git tag -a v4.2.0 -m "AI Keyframe Animator 4.2.0 preview"
+git push origin v4.2.0
+```
 
-本次为 4.1.0 中英文文档修订，适用于尚未发布 v4.1.0 的首次发布场景。如果此前已推送或发布同名 tag，请正常提交文档更新；需要重新打包 Release 时使用新版本，不要强制改写既有标签或静默替换已公开的校验值。
+GitHub Actions 全部通过才创建 Preview Release；检查 Actions 和 Releases。不会重写历史，不需要将 GitHub PAT 写进代码。旧 Publish-GitHub.cmd/.command 仅用于首次创建新仓库。
+
+## 手动发布备用
+
+若不使用自动 Release，先上传/合并源码并验证。打开 https://github.com/ceil-z/AI-Keyframe-Animator/releases/new ，选择 `v4.2.0`（确保指向已合并的正确 commit），标题 `AI Keyframe Animator v4.2.0 (Preview)`，粘贴 RELEASE_NOTES.md，勾选 pre-release。上传外层发布包中 Release-Assets 下的五个 ZIP、两份手册和 SHA256SUMS.txt。若自动工作流也会发布，避免同时操作；CI 失败先检查原因。不要上传外层 ZIP 当成 Blender 安装包。
+
+## 维护
+
+以后每次更新使用新版本 tag，检查 GitHub Actions、Blender 实机及后端模型。模型权重、密钥、用户素材不要进入仓库。当前为预览版；自动构建不等于真实模型推理成功。

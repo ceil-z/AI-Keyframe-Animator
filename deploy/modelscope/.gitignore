@@ -1,0 +1,4 @@
+.motion_runtime/
+__pycache__/
+*.hymotion.json
+.env

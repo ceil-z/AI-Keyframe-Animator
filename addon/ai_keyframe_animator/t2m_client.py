@@ -20,6 +20,7 @@ Key architectural optimization:
 from __future__ import annotations
 
 import hashlib
+import math
 import html as html_lib
 import http.client
 import json
@@ -32,12 +33,13 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .compat import check_online_access_allowed, is_local_url
 from . import local_motion_backends as local
+from . import modelscope_motion as ms
 from .llm_client import (
     LLMClientError,
     LLMConfig,
@@ -64,6 +66,11 @@ T2M_PROVIDER_PRESETS: Dict[str, Dict[str, Any]] = {
         "base_url": "http://127.0.0.1:8188",
         "env_var": "", "description": "通过 ComfyUI 工作流和 SMPL-H 输出节点生成可直接拼接的动作",
     },
+    "HY_MOTION_MODELSCOPE": {
+        "label": "魔搭创空间 HY-Motion（独立部署）",
+        "base_url": "", "env_var": "",
+        "description": "使用本人或已获授权的魔搭 Gradio 服务；需先部署模型，受魔搭资源限制",
+    },
     "HY_MOTION_CUSTOM": {
         "label": "自定义 / 自建 HY-Motion 1.0 Gradio 服务",
         "base_url": "http://127.0.0.1:7860",
@@ -73,15 +80,31 @@ T2M_PROVIDER_PRESETS: Dict[str, Dict[str, Any]] = {
 }
 
 
-def get_t2m_provider_enum_items() -> List[Tuple[str, str, str]]:
-    return [
-        (key, cfg["label"], cfg["description"])
-        for key, cfg in T2M_PROVIDER_PRESETS.items()
-    ]
+def get_t2m_provider_enum_items():
+    # The first two numerical values match 3.3.4 preferences.
+    order=("HY_MOTION_HF_OFFICIAL","HY_MOTION_CUSTOM","HY_MOTION_LOCAL_BRIDGE","HY_MOTION_COMFYUI","HY_MOTION_MODELSCOPE")
+    return [(key,T2M_PROVIDER_PRESETS[key]["label"],T2M_PROVIDER_PRESETS[key]["description"],i)
+            for i,key in enumerate(order)]
 
 
 class T2MClientError(Exception):
-    """Raised when HY-Motion 1.0 text-to-motion generation or parsing fails."""
+    """Motion generation or parsing failed."""
+
+
+class T2MQuotaError(T2MClientError):
+    """Explicit quota exhaustion; only this permits automatic cloud-to-local failover."""
+
+
+def _quota_error(message):
+    text=str(message).lower()
+    return ("quota" in text and any(x in text for x in
+            ("exceed","exhaust","insufficient","not enough","limit","remaining","zerogpu"))) or "配额已用完" in text or "配额不足" in text
+
+
+def _quota_message():
+    return ("Hugging Face ZeroGPU GPU 配额不足（同一账号的 Token 共用额度）。"
+            "可等待配额重置、使用账号允许的付费额度，或切换已部署的魔搭 / 本地 HY-Motion / ComfyUI / 独立 GPU Gradio。"
+            "开启已部署的魔搭或本地备用后端后，明确的配额错误可自动切换；不会更换 HF 账号或 Token。")
 
 
 @dataclass
@@ -95,6 +118,11 @@ class T2MConfig:
     backend: str = "HY_MOTION_HF_OFFICIAL"
     local_model: str = "HY-Motion-1.0-Lite"
     gguf_name: str = "Qwen3-8B-Q4_K_M.gguf"
+    fallback_backend: str = "OFF"
+    fallback_url: str = ""
+    fallback_timeout: float = 3600.0
+    fallback_auth_token: str = ""
+    fallback_model: str = ""
     proxy_url: str = ""  # Blank=auto (system proxy + direct + Schannel fallback), or "DIRECT" / "http://127.0.0.1:7892"
 
 
@@ -141,6 +169,8 @@ class T2MJobResult:
 def resolve_t2m_token(configured_token: str, provider_id: str) -> str:
     if provider_id in local.LOCAL_BACKENDS:
         return ""
+    if provider_id==ms.BACKEND:
+        return (configured_token or "").strip()
     tok = (configured_token or "").strip()
     if tok:
         return tok
@@ -202,12 +232,8 @@ def _is_retryable_network_exc(exc: BaseException) -> bool:
 def _format_gradio_error(raw_msg: str, base_url: str) -> str:
     msg = (raw_msg or "").strip()
     low = msg.lower()
-    if "zerogpu" in low or "quota exceeded" in low:
-        return (
-            "官方免费云端 GPU 今日配额已用完（ZeroGPU Quota Exceeded）。\n"
-            "解决方法：① 在插件设置填入你的免费 HuggingFace Token (hf_...) 立即获得独立配额；"
-            "② 或等待配额重置；③ 或切换到自建 HY-Motion Gradio 服务地址。"
-        )
+    if _quota_error(msg):
+        return _quota_message()
     if "sleeping" in low or "building" in low or "paused" in low:
         return f"云端 HY-Motion 服务正在休眠唤醒或重启中（{base_url}），请稍等 30 秒后重试。"
     # Try parsing JSON error payload from Gradio SSE
@@ -215,11 +241,8 @@ def _format_gradio_error(raw_msg: str, base_url: str) -> str:
         j = json.loads(msg)
         if isinstance(j, dict):
             err_txt = j.get("error") or j.get("message") or j.get("title") or msg
-            if "zerogpu" in str(err_txt).lower() or "quota" in str(err_txt).lower():
-                return (
-                    f"官方免费云端 GPU 配额不足：{err_txt}\n"
-                    "请在插件偏好设置填写 HuggingFace Token (hf_...) 或切换自建 HY-Motion 地址。"
-                )
+            if _quota_error(err_txt):
+                return _quota_message()
             return f"HY-Motion 云端返回错误：{err_txt}"
     except Exception:
         pass
@@ -236,6 +259,8 @@ def extract_smpl_frames_from_gradio_html(html_str: str) -> List[Dict[str, Any]]:
         raise T2MClientError("HY-Motion 返回了空的 HTML 预览内容。")
 
     if "Motion generation failed" in html_str or html_str.lstrip().startswith("❌"):
+        if _quota_error(html_str):
+            raise T2MQuotaError(_quota_message())
         raise T2MClientError(f"HY-Motion 云端推理报错：{html_str.strip()[:300]}")
 
     inner = html_str
@@ -343,9 +368,22 @@ def _verify_hf_token(auth_token: str, proxy_url: str = "") -> Tuple[Optional[boo
         return None, "HF Token 已填入（whoami 校验超时跳过）"
 
 
+def _backend_url(config):
+    if config.backend in local.LOCAL_BACKENDS:
+        return local.local_url(config.base_url)
+    if config.backend==ms.BACKEND:
+        return ms.studio_url(config.base_url)
+    if config.backend=="HY_MOTION_HF_OFFICIAL":
+        return T2M_PROVIDER_PRESETS["HY_MOTION_HF_OFFICIAL"]["base_url"]
+    return normalize_gradio_base_url(config.base_url)
+
+
 def test_t2m_connection(config: T2MConfig) -> Tuple[bool, str]:
     """Verify HY-Motion 1.0 Gradio server is reachable and exposes `/generate_motion_func`."""
-    base_url = normalize_gradio_base_url(config.base_url)
+    try:
+        base_url = _backend_url(config)
+    except Exception as exc:
+        return False, str(exc)
     allowed, reason = check_online_access_allowed(base_url)
     if not allowed:
         return False, reason
@@ -353,6 +391,9 @@ def test_t2m_connection(config: T2MConfig) -> Tuple[bool, str]:
     if config.backend in local.LOCAL_BACKENDS:
         try:return True,local.status(config)
         except Exception as e:return False,"本地后端检查失败："+str(e)
+    if config.backend==ms.BACKEND:
+        try:return True,ms.status(config)
+        except Exception as e:return False,"魔搭后端检查失败："+str(e)
     info_url = f"{base_url}/gradio_api/info"
     headers = _build_gradio_headers(config.auth_token, accept="application/json")
 
@@ -390,7 +431,7 @@ def test_t2m_connection(config: T2MConfig) -> Tuple[bool, str]:
     return True, f"连接成功！通道: {route_lbl} ｜ {auth_note}"
 
 
-def generate_hymotion_clip(
+def _generate_one_backend(
     config: T2MConfig,
     prompt_en: str,
     duration_sec: float = 4.0,
@@ -400,11 +441,10 @@ def generate_hymotion_clip(
     progress_callback: Optional[Callable[[str], None]] = None,
 ) -> T2MGeneratedClip:
     """Call HY-Motion 1.0 Gradio API to generate one 30fps SMPL-H motion clip and save as `.hymotion.json`."""
-    base_url = normalize_gradio_base_url(config.base_url)
-    allowed, reason = check_online_access_allowed(base_url)
-    if not allowed:
-        raise T2MClientError(reason)
-
+    try:
+        base_url = _backend_url(config)
+    except Exception as exc:
+        raise T2MClientError(str(exc)) from exc
     prompt_clean = (prompt_en or "").strip()
     if not prompt_clean:
         raise T2MClientError("动作提示词不能为空。")
@@ -423,15 +463,24 @@ def generate_hymotion_clip(
     out_path = cache_root / f"hm_{slug}_{cache_key}.hymotion.json"
 
     # Fast local disk cache hit!
-    if out_path.exists() and out_path.stat().st_size > 200:
+    candidates = [out_path] + [f for f in cache_root.glob(f"hm_*_{cache_key}.hymotion.json") if f != out_path]
+    for cached_path in candidates:
+        if not cached_path.is_file() or cached_path.stat().st_size <= 200:
+            continue
         try:
-            cached = json.loads(out_path.read_text(encoding="utf-8"))
+            cached = json.loads(cached_path.read_text(encoding="utf-8"))
             frames = cached.get("frames") or []
-            if len(frames) >= 2:
+            if (cached.get("format")=="hymotion_smplh_v1" and
+                float(cached.get("fps",0))==30.0 and
+                str(cached.get("prompt","")).strip().lower()==prompt_clean.lower() and
+                float(cached.get("duration",-1))==dur and int(cached.get("seed",-1))==seed_int and
+                float(cached.get("cfg_scale",-1))==cfg_val and
+                _valid_cached_frames(frames)):
+
                 if progress_callback:
-                    progress_callback(f"命中本地动作库缓存：{out_path.name}")
+                    progress_callback(f"命中本地动作库缓存：{cached_path.name}")
                 return T2MGeneratedClip(
-                    filepath=str(out_path.resolve()),
+                    filepath=str(cached_path.resolve()),
                     title=title or cached.get("title") or slug,
                     prompt_en=prompt_clean,
                     duration_sec=dur,
@@ -444,12 +493,22 @@ def generate_hymotion_clip(
         except Exception:
             pass
 
+    if cancel_event and cancel_event.is_set():
+        raise T2MClientError("用户已取消生成。")
+    allowed, reason = check_online_access_allowed(base_url)
+    if not allowed:
+        raise T2MClientError(reason)
     t0 = time.time()
     if config.backend in local.LOCAL_BACKENDS:
         try:
             frames=local.generate(config,prompt_clean,dur,seed_int,cfg_val,cancel_event,progress_callback)
         except Exception as exc:
             raise T2MClientError("本地 HY-Motion 生成失败："+str(exc)) from exc
+    elif config.backend==ms.BACKEND:
+        try:
+            frames=ms.generate(config,prompt_clean,dur,seed_int,cfg_val,cancel_event,progress_callback)
+        except Exception as exc:
+            raise T2MClientError("魔搭 HY-Motion 生成失败："+str(exc)) from exc
     else:
         post_url = f"{base_url}/gradio_api/call/generate_motion_func"
         payload = {
@@ -489,6 +548,8 @@ def generate_hymotion_clip(
         except Exception as exc:
             if cancel_event and cancel_event.is_set():
                 raise T2MClientError("用户已取消生成。") from exc
+            if _quota_error(exc):
+                raise T2MQuotaError(_quota_message()) from exc
             raise T2MClientError(f"提交 HY-Motion 请求失败：{exc}") from exc
 
         # Phase 2: Stream SSE completion payload with automatic proxy/TLS1.2/Schannel fallback!
@@ -526,12 +587,16 @@ def generate_hymotion_clip(
                         final_data = json.loads(data_str)
                         break
                     elif cur_event == "error":
+                        if _quota_error(data_str):
+                            raise T2MQuotaError(_quota_message())
                         raise T2MClientError(_format_gradio_error(data_str, base_url))
         except T2MClientError:
             raise
         except Exception as exc:
             if cancel_event and cancel_event.is_set():
                 raise T2MClientError("用户已取消生成。") from exc
+            if _quota_error(exc):
+                raise T2MQuotaError(_quota_message()) from exc
             raise T2MClientError(f"等待 HY-Motion 云端结果失败：{exc}") from exc
 
         if not isinstance(final_data, list) or not final_data:
@@ -540,6 +605,10 @@ def generate_hymotion_clip(
         html_out = final_data[0]
         frames = extract_smpl_frames_from_gradio_html(html_out)
 
+    if cancel_event and cancel_event.is_set():
+        raise T2MClientError("用户已取消生成。")
+    if not _valid_cached_frames(frames):
+        raise T2MClientError("后端返回无效或非有限数值的动作帧。")
     # Save compact `.hymotion.json` atomically into local Motion Library!
     file_doc = {
         "format": "hymotion_smplh_v1",
@@ -553,7 +622,7 @@ def generate_hymotion_clip(
         "frames": frames,
     }
     tmp_path = out_path.with_suffix(".tmp")
-    tmp_path.write_text(json.dumps(file_doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    tmp_path.write_text(json.dumps(file_doc, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")
     tmp_path.replace(out_path)
 
     elapsed = round(time.time() - t0, 2)
@@ -568,6 +637,77 @@ def generate_hymotion_clip(
         elapsed_sec=elapsed,
         from_cache=False,
     )
+
+
+def _valid_cached_frames(frames):
+    if not isinstance(frames,list) or not 2<=len(frames)<=3600:
+        return False
+    for row in frames:
+        if not isinstance(row,dict):
+            return False
+        for k,lengths in (("Rh",{3}),("Th",{3}),("poses",{66,69,156})):
+            values=row.get(k)
+            if not isinstance(values,list) or len(values) not in lengths:
+                return False
+            if any(type(v) not in (int,float) or not math.isfinite(v) for v in values):
+                return False
+    return True
+
+
+def fallback_config(config):
+    if config.backend!="HY_MOTION_HF_OFFICIAL":
+        return None
+    if config.fallback_backend==ms.BACKEND:
+        return replace(config,backend=ms.BACKEND,base_url=ms.studio_url(config.fallback_url),
+                       auth_token=config.fallback_auth_token,local_model=config.fallback_model or config.local_model,
+                       timeout=config.fallback_timeout,fallback_backend="OFF",fallback_url="",
+                       fallback_auth_token="",fallback_model="")
+    if config.fallback_backend not in local.LOCAL_BACKENDS:
+        return None
+    base=config.fallback_url or T2M_PROVIDER_PRESETS[config.fallback_backend]["base_url"]
+    return replace(config,backend=config.fallback_backend,base_url=local.local_url(base),
+                   auth_token="",proxy_url="DIRECT",timeout=config.fallback_timeout,
+                   fallback_backend="OFF",fallback_url="",fallback_auth_token="",fallback_model="")
+
+
+class MotionBackendSession:
+    """One film generation uses a single primary and an explicitly selected authorized backup.
+    Never switches to another account, sends credentials to a local backend, or
+    retries uncertain remote inference on another service.
+    """
+    def __init__(self,config):
+        self.config=config
+        self.switched=False
+
+    def generate(self,**kwargs):
+        if kwargs.get("seed") is None:
+            kwargs["seed"]=random.randint(1,99999)
+        try:
+            return _generate_one_backend(self.config,**kwargs)
+        except T2MQuotaError as exc:
+            try:
+                backup=fallback_config(self.config)
+            except Exception as config_exc:
+                raise T2MClientError(f"{exc} 备用后端配置无效：{config_exc}") from config_exc
+            cancel=kwargs.get("cancel_event")
+            if backup is None or (cancel and cancel.is_set()):
+                raise
+            progress=kwargs.get("progress_callback")
+            if progress:
+                progress("云端配额不足，正在切换已授权的备用后端（不发送 HF Token）")
+            self.config=backup
+            self.switched=True
+            try:
+                return _generate_one_backend(self.config,**kwargs)
+            except Exception as local_exc:
+                raise T2MClientError(f"{exc} 备用后端未完成：{local_exc}") from local_exc
+
+
+def generate_hymotion_clip(config,prompt_en,duration_sec=4.0,seed=None,title="",
+                           cancel_event=None,progress_callback=None):
+    return MotionBackendSession(config).generate(
+        prompt_en=prompt_en,duration_sec=duration_sec,seed=seed,title=title,
+        cancel_event=cancel_event,progress_callback=progress_callback)
 
 
 def _contains_cjk(text: str) -> bool:
@@ -709,6 +849,20 @@ def plan_director_story_segments(
     return summary, segments
 
 
+def direct_english_segments(story,single_clip_mode,default_duration_sec,max_segments):
+    story=story.strip()
+    if not story or _contains_cjk(story):
+        raise T2MClientError("免导演模式需要英文动作提示词。长动作请每行输入一个英文片段。")
+    lines=[story] if single_clip_mode else [line.strip() for line in story.splitlines() if line.strip()]
+    if len(lines)>max(1,int(max_segments)):
+        raise T2MClientError("英文片段数超过当前最大拆段数，请增大设置或分批生成。")
+    return ("直接英文动作（未调用导演 API）",[
+        MotionSegmentPlan(title=_slugify_filename(line,36),prompt_en=line,
+            duration_sec=max(.5,min(12.,float(default_duration_sec))),
+            seed=random.randint(1,99999),blend_frames=10,blend_mode="SMART")
+        for line in lines])
+
+
 class AsyncT2MTask:
     """Background worker executing DeepSeek story planning + multi-segment HY-Motion 1.0 generation."""
 
@@ -722,6 +876,7 @@ class AsyncT2MTask:
         max_segments: int = 5,
         explicit_seed: int = 0,
         metadata: Optional[Dict[str, Any]] = None,
+        direct_english: bool = False,
     ) -> None:
         self.t2m_config = t2m_config
         self.llm_config = llm_config
@@ -731,13 +886,14 @@ class AsyncT2MTask:
         self.max_segments = max_segments
         self.explicit_seed = int(explicit_seed)
         self.metadata = metadata or {}
+        self.direct_english=bool(direct_english)
 
         self.cancel_event = threading.Event()
         self._lock = threading.Lock()
         self.done: bool = False
         self.result: Optional[T2MJobResult] = None
         self.error: Optional[str] = None
-        self.progress_message: str = "正在启动 AI 导演与 HY-Motion 1.0 引擎..."
+        self.progress_message: str = "正在启动所选文字动作后端..."
         self.started_at: float = time.time()
         self._thread = threading.Thread(target=self._run, daemon=True)
 
@@ -762,15 +918,19 @@ class AsyncT2MTask:
     def _run(self) -> None:
         t0 = time.time()
         try:
-            self._set_progress("阶段 1/2：AI 导演正在拆分长动作并优化动捕提示词...")
-            summary, seg_plans = plan_director_story_segments(
-                llm_config=self.llm_config,
-                story_prompt=self.story_prompt,
-                single_clip_mode=self.single_clip_mode,
-                default_duration_sec=self.default_duration_sec,
-                max_segments=self.max_segments,
-                cancel_event=self.cancel_event,
-            )
+            self._set_progress("阶段 1/2：准备动作片段..." if self.direct_english else "阶段 1/2：AI 导演正在拆分长动作并优化动捕提示词...")
+            if self.direct_english:
+                summary, seg_plans = direct_english_segments(
+                    self.story_prompt,self.single_clip_mode,self.default_duration_sec,self.max_segments)
+            else:
+                summary, seg_plans = plan_director_story_segments(
+                    llm_config=self.llm_config,
+                    story_prompt=self.story_prompt,
+                    single_clip_mode=self.single_clip_mode,
+                    default_duration_sec=self.default_duration_sec,
+                    max_segments=self.max_segments,
+                    cancel_event=self.cancel_event,
+                )
 
             if self.cancel_event.is_set():
                 return
@@ -778,6 +938,7 @@ class AsyncT2MTask:
             generated: List[T2MGeneratedClip] = []
             warnings: List[str] = []
             total_n = len(seg_plans)
+            session=MotionBackendSession(self.t2m_config)
             cache_dir = str(_default_cache_dir(self.t2m_config.cache_dir).resolve())
 
             for idx, sp in enumerate(seg_plans):
@@ -791,8 +952,7 @@ class AsyncT2MTask:
                     self._set_progress(f"{pfx} — {sub_msg}")
 
                 try:
-                    clip = generate_hymotion_clip(
-                        config=self.t2m_config,
+                    clip = session.generate(
                         prompt_en=sp.prompt_en,
                         duration_sec=sp.duration_sec,
                         seed=seg_seed,
@@ -806,6 +966,9 @@ class AsyncT2MTask:
                     clip.align_position = sp.align_position
                     clip.align_yaw = sp.align_yaw
                     generated.append(clip)
+                    if session.switched and not any("已切换备用" in w for w in warnings):
+                        label="魔搭创空间" if session.config.backend==ms.BACKEND else "本地推理"
+                        warnings.append(f"HF 配额不足，已切换备用后端（{label}）；后续片段继续使用该后端。")
                 except T2MClientError as exc:
                     # If we already generated at least 1 segment before hitting quota/network failure,
                     # preserve the completed segments and report a clear warning instead of losing everything!

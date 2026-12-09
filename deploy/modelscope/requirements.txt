@@ -1,0 +1,20 @@
+# Choose a CUDA-compatible ModelScope base image with PyTorch already installed.
+# Official upstream uses torch 2.5.1 / torchvision 0.20.1. Do not replace platform CUDA blindly.
+gradio==6.5.1
+modelscope>=1.30,<2
+huggingface_hub>=0.30,<1.0
+torchdiffeq==0.2.5
+accelerate==0.30.1
+diffusers==0.33.1
+transformers==4.53.3
+einops==0.8.1
+safetensors>=0.5.3
+numpy>=1.24,<2.0
+scipy>=1.10
+transforms3d==0.4.2
+PyYAML>=6.0,<7
+omegaconf==2.3.0
+click>=8.1.3
+requests>=2.32.4
+openai>=1.78.1,<2
+# FBX SDK and prompt rewriting are not used by this SMPL-H-only service.

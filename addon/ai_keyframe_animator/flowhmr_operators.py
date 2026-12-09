@@ -9,6 +9,8 @@ from typing import Any, List, Optional
 import bpy
 from bpy.props import EnumProperty, IntProperty, StringProperty
 
+from .library_removal import filter_entries
+from .queue_projects import backup_queue, bake_current_queue
 from .compat import tag_animation_areas_redraw
 from .flowhmr_client import (
     AsyncFlowHMRTask,
@@ -114,6 +116,7 @@ def _refresh_library_with_export_dir(props, export_dir: str) -> None:
         for e in extra:
             if e["filepath"] not in seen:
                 found.insert(0, e)
+    found = filter_entries(props, found)
     props.library_clips.clear()
     for entry in found:
         item = props.library_clips.add()
@@ -268,7 +271,12 @@ def _poll_flowhmr_task() -> Optional[float]:
 
     # 3. SINGLE-PERSON ROUTE: append or replace Stitch Queue
     if not meta.get("append_to_queue", True):
-        props.stitch_clips.clear()
+        try:
+            backup_queue(context, "FlowHMR替换前")
+        except Exception as exc:
+            props.stitch_status = f"旧队列备份失败，保留旧队列并追加新动作：{exc}"
+        else:
+            props.stitch_clips.clear()
 
     dst = props.stitch_clips.add()
     dst.name = result.clip_name
@@ -281,6 +289,7 @@ def _poll_flowhmr_task() -> Optional[float]:
     dst.align_position = True
     dst.align_yaw = True
     props.stitch_active_index = len(props.stitch_clips) - 1
+    props.stitch_queue_search = ""
 
     if meta.get("auto_stitch", True):
         target_arm = _find_target_armature(context, meta.get("target_arm_name", ""))
@@ -307,7 +316,7 @@ def _poll_flowhmr_task() -> Optional[float]:
             for it in props.stitch_clips
         ]
         try:
-            report = stitch_motion_clips(
+            report = bake_current_queue(
                 context=context,
                 target_arm=target_arm,
                 clips=specs,
@@ -321,7 +330,7 @@ def _poll_flowhmr_task() -> Optional[float]:
                 bpy.ops.ed.undo_push(message="FlowHMR MCP Movie Stitch")
             except Exception:
                 pass
-            seams_str = f"，接缝帧 {report.seam_frames}" if report.seam_frames else ""
+            seams_str = f"，{len(report.seam_frames)} 个接缝" if report.seam_frames else ""
             msg = (
                 f"FlowHMR 动捕并接续完成！队列共 {report.clips_stitched} 段 → "
                 f"帧 {report.frame_start}~{report.frame_end}（{report.total_frames} 帧 / {report.bones_animated} 骨骼"

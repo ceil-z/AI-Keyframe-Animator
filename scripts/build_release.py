@@ -35,6 +35,7 @@ def build():
                 if legacy and p.name=="blender_manifest.toml":continue
                 put(z,p,prefix+p.relative_to(ADDON).as_posix())
             put(z,ROOT/"LICENSE",prefix+"LICENSE")
+            put(z,ROOT/"THIRD_PARTY_NOTICES.md",prefix+"THIRD_PARTY_NOTICES.md")
     release_files=[DIST/EXT,DIST/LEG]
     for platform,folder in (("Windows","windows"),("macOS","macos")):
         out=DIST/f"AI_Keyframe_Animator-{VERSION}-{platform}-Setup.zip"
@@ -52,6 +53,11 @@ def build():
             for name in ("USER_GUIDE_zh.md","USER_GUIDE_en.md","PUBLISH_zh.md","PUBLISH_en.md"):
                 put(z,ROOT/"docs"/name,name)
         release_files.append(out)
+    studio=DIST/f"AI_Motion_Studio-{VERSION}-ModelScope-Deploy.zip"
+    with zipfile.ZipFile(studio,"w") as z:
+        for p in walk(ROOT/"deploy"/"modelscope"):
+            put(z,p,p.relative_to(ROOT/"deploy"/"modelscope").as_posix())
+    release_files.append(studio)
     for p in release_files:
         with zipfile.ZipFile(p) as z:
             assert z.testzip() is None

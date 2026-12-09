@@ -34,3 +34,7 @@ build/
 *.msi
 *.log
 .DS_Store
+
+.motion_runtime/
+.ai_motion_recycle/
+*.aistitch.json

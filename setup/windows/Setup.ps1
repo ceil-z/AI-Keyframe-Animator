@@ -3,8 +3,8 @@ $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $Root = Join-Path $env:LOCALAPPDATA "AIKeyframeAnimator"
 $Source = $PSScriptRoot
-$Addon = "ai_keyframe_animator-4.1.0-blender42plus.zip"
-$Legacy = "ai_keyframe_animator-4.1.0-legacy36_41.zip"
+$Addon = "ai_keyframe_animator-4.2.0-blender42plus.zip"
+$Legacy = "ai_keyframe_animator-4.2.0-legacy36_41.zip"
 New-Item -ItemType Directory -Force -Path $Root | Out-Null
 if ([IO.Path]::GetFullPath($Source) -ne [IO.Path]::GetFullPath($Root)) {
   foreach($f in @("Setup.ps1","Setup.cmd","StartBackend.ps1","StartBackend.cmd",$Addon,$Legacy,"README.md","README_zh.md","USER_GUIDE_zh.md","USER_GUIDE_en.md","PUBLISH_zh.md","PUBLISH_en.md","runtime")) {

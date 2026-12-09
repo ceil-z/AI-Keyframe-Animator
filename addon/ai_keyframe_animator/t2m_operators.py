@@ -4,12 +4,14 @@
 from typing import List, Optional
 
 import bpy
-from bpy.props import EnumProperty
+from bpy.props import EnumProperty, BoolProperty
 
+from .library_removal import filter_entries
+from .queue_projects import backup_queue, bake_current_queue
 from .compat import check_online_access_allowed, tag_animation_areas_redraw
 from .motion_stitcher import ClipSpec, scan_motion_library, stitch_motion_clips
 from .preferences import get_addon_preferences
-from .t2m_client import AsyncT2MTask, test_t2m_connection
+from .t2m_client import AsyncT2MTask, test_t2m_connection, fallback_config
 
 
 _ACTIVE_T2M_TASK: Optional[AsyncT2MTask] = None
@@ -52,6 +54,7 @@ def _refresh_library_list(props, folder: str) -> None:
         for e in extra:
             if e["filepath"] not in existing_paths:
                 found.insert(0, e)
+    found = filter_entries(props, found)
     props.library_clips.clear()
     for entry in found:
         item = props.library_clips.add()
@@ -110,8 +113,13 @@ def _poll_t2m_task() -> Optional[float]:
         pass
 
     # 2. Populate or append to Stitch Queue
-    if not meta.get("append_to_queue", False):
-        props.stitch_clips.clear()
+    if not meta.get("append_to_queue", True):
+        try:
+            backup_queue(context, "HY-Motion替换前")
+        except Exception as exc:
+            props.stitch_status = f"旧队列备份失败，保留旧队列并追加新动作：{exc}"
+        else:
+            props.stitch_clips.clear()
 
     for clip in result.clips:
         dst = props.stitch_clips.add()
@@ -126,6 +134,7 @@ def _poll_t2m_task() -> Optional[float]:
         dst.align_yaw = bool(clip.align_yaw)
 
     props.stitch_active_index = max(0, len(props.stitch_clips) - 1)
+    props.stitch_queue_search = ""
 
     cached_cnt = sum(1 for c in result.clips if c.from_cache)
     cache_note = f"（其中 {cached_cnt} 段命中本地缓存）" if cached_cnt else ""
@@ -157,7 +166,7 @@ def _poll_t2m_task() -> Optional[float]:
             for it in props.stitch_clips
         ]
         try:
-            report = stitch_motion_clips(
+            report = bake_current_queue(
                 context=context,
                 target_arm=target_arm,
                 clips=specs,
@@ -171,7 +180,7 @@ def _poll_t2m_task() -> Optional[float]:
                 bpy.ops.ed.undo_push(message="HY-Motion AI Movie Stitch")
             except Exception:
                 pass
-            seams_str = f"，接缝帧 {report.seam_frames}" if report.seam_frames else ""
+            seams_str = f"，{len(report.seam_frames)} 个接缝" if report.seam_frames else ""
             msg = (
                 f"电影长动捕完成！生成 {len(result.clips)} 段并无缝拼接共 {report.clips_stitched} 段 → "
                 f"帧 {report.frame_start}~{report.frame_end}（{report.total_frames} 帧 / {report.bones_animated} 骨骼"
@@ -234,19 +243,19 @@ class AI_ANIM_OT_t2m_generate(bpy.types.Operator):
             self.report({"ERROR"}, "已开启“生成后自动拼接”，请先在 3D 视图中选中目标人物的骨架 (Armature)！")
             return {"CANCELLED"}
 
-        t2m_cfg = prefs.build_t2m_config(fallback_dir=props.motion_library_dir)
-        allowed, reason = check_online_access_allowed(t2m_cfg.base_url)
-        if not allowed:
-            props.t2m_last_error = reason
-            self.report({"ERROR"}, reason)
+        try:
+            t2m_cfg = prefs.build_t2m_config(fallback_dir=props.motion_library_dir)
+        except Exception as exc:
+            self.report({"ERROR"},str(exc))
             return {"CANCELLED"}
 
-        llm_cfg = prefs.build_llm_config()
+        # Direct English mode bypasses the language-model API, not just its token.
+        llm_cfg = None if prefs.t2m_direct_english else prefs.build_llm_config()
         single_mode = props.t2m_mode == "SINGLE_CLIP"
 
         props.t2m_is_running = True
         props.t2m_last_error = ""
-        props.t2m_status = "正在启动 AI 导演与 HY-Motion 1.0 动捕..."
+        props.t2m_status = "正在启动所选文字动作后端..."
 
         task = AsyncT2MTask(
             t2m_config=t2m_cfg,
@@ -256,6 +265,7 @@ class AI_ANIM_OT_t2m_generate(bpy.types.Operator):
             default_duration_sec=float(props.t2m_clip_duration),
             max_segments=int(props.t2m_max_segments),
             explicit_seed=int(props.t2m_seed),
+            direct_english=bool(prefs.t2m_direct_english),
             metadata={
                 "auto_stitch": bool(props.t2m_auto_stitch),
                 "append_to_queue": bool(props.t2m_append_to_queue),
@@ -276,7 +286,7 @@ class AI_ANIM_OT_t2m_generate(bpy.types.Operator):
 class AI_ANIM_OT_t2m_cancel(bpy.types.Operator):
     bl_idname = "ai_anim.t2m_cancel"
     bl_label = "取消文生真动捕"
-    bl_description = "中止当前正在进行的 HY-Motion 1.0 云端动作生成任务"
+    bl_description = "停止等待当前后端任务；服务器上的任务可能仍需在服务端取消"
 
     def execute(self, context):
         cancel_active_t2m_generation()
@@ -291,15 +301,23 @@ class AI_ANIM_OT_t2m_cancel(bpy.types.Operator):
 class AI_ANIM_OT_test_t2m_connection(bpy.types.Operator):
     bl_idname = "ai_anim.test_t2m_connection"
     bl_label = "测试 HY-Motion 服务连接"
-    bl_description = "验证当前配置的 HY-Motion 1.0 云端或自建 Gradio 服务是否在线可用"
+    bl_description = "验证所选后端是否在线、模型及接口是否匹配；不消耗推理配额"
+    test_backup: BoolProperty(default=False,options={"HIDDEN"})
 
     def execute(self, context):
         prefs = get_addon_preferences(context)
         if prefs is None:
             self.report({"ERROR"}, "无法读取插件偏好设置。")
             return {"CANCELLED"}
-        cfg = prefs.build_t2m_config()
-        ok, msg = test_t2m_connection(cfg)
+        try:
+            cfg = prefs.build_t2m_config()
+            if self.test_backup:
+                cfg=fallback_config(cfg)
+                if cfg is None:
+                    raise ValueError("未配置备用后端")
+            ok, msg = test_t2m_connection(cfg)
+        except Exception as exc:
+            ok,msg=False,str(exc)
         props = getattr(context.scene, "ai_keyframe_animator", None)
         if props is not None:
             props.t2m_status = msg

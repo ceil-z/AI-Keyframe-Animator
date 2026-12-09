@@ -14,6 +14,11 @@ try:
     assert hasattr(settings,"role_text") and hasattr(settings,"dribble_floor_mode")
     assert settings.bl_rna.properties.get("prop")
     assert scene.ai_keyframe_animator.bl_rna.properties.get("frame_start")
+    for name in ("library_removed","stitch_recipes","stitch_show_queue","stitch_search_frames","stitch_foot_lock"):
+        assert scene.ai_keyframe_animator.bl_rna.properties.get(name),name
+    clip=scene.ai_keyframe_animator.stitch_clips.add()
+    assert clip.blend_mode=="SMART" and clip.trim_start==0 and clip.trim_end==0
+    assert hasattr(bpy.types,"VIEW3D_PT_ai_backend_center")
     prop=importlib.import_module("ai_keyframe_animator.prop_studio")
     compat=importlib.import_module("ai_keyframe_animator.compat")
     obj=bpy.data.objects.new("CI Prop",None);scene.collection.objects.link(obj)

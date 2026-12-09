@@ -17,7 +17,7 @@ from __future__ import annotations
 bl_info = {
     "name": "AI Keyframe Animator",
     "author": "AI Keyframe Animator Contributors",
-    "version": (4, 1, 0),
+    "version": (4, 2, 0),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > AI 动画",
     "description": "Video/text motion, motion stitching and rigid prop interaction",
@@ -72,8 +72,10 @@ if bpy is not None:
         AIAnimFlowHMRCandidateItem,
         AIAnimFlowHMRJobItem,
         AIAnimLibraryClipItem,
+        AIAnimRemovedLibraryClipItem,
         AIAnimMultiActorSlotItem,
         AIAnimStitchClipItem,
+        AIAnimStitchRecipeItem,
         AIKeyframeAnimatorSceneProps,
     )
     from .stitch_operators import (
@@ -86,6 +88,19 @@ if bpy is not None:
         AI_ANIM_OT_stitch_clips,
         AI_ANIM_UL_library_clips,
         AI_ANIM_UL_stitch_clips,
+    )
+    from .library_removal_operators import (
+        AI_ANIM_OT_remove_library_clip,
+        AI_ANIM_OT_restore_library_clip,
+        AI_ANIM_UL_removed_library_clips,
+    )
+    from .queue_project_operators import (
+        AI_ANIM_UL_stitch_recipes,
+        AI_ANIM_OT_save_stitch_recipe,
+        AI_ANIM_OT_restore_stitch_recipe,
+        AI_ANIM_OT_delete_stitch_recipe,
+        AI_ANIM_OT_export_stitch_recipe,
+        AI_ANIM_OT_import_stitch_recipe,
     )
     from .t2m_operators import (
         AI_ANIM_OT_fill_t2m_example,
@@ -108,13 +123,17 @@ if bpy is not None:
     CLASSES = (
         AIKeyframeAnimatorPreferences,
         AIAnimLibraryClipItem,
+        AIAnimRemovedLibraryClipItem,
         AIAnimFlowHMRJobItem,
         AIAnimFlowHMRCandidateItem,
         AIAnimMultiActorSlotItem,
         AIAnimStitchClipItem,
+        AIAnimStitchRecipeItem,
         AIKeyframeAnimatorSceneProps,
         AI_ANIM_UL_library_clips,
+        AI_ANIM_UL_removed_library_clips,
         AI_ANIM_UL_stitch_clips,
+        AI_ANIM_UL_stitch_recipes,
         AI_ANIM_UL_flowhmr_jobs,
         AI_ANIM_UL_multi_actor_slots,
         AI_ANIM_OT_generate,
@@ -134,11 +153,18 @@ if bpy is not None:
         AI_ANIM_OT_select_preset_model,
         AI_ANIM_OT_open_preferences,
         AI_ANIM_OT_scan_motion_folder,
+        AI_ANIM_OT_remove_library_clip,
+        AI_ANIM_OT_restore_library_clip,
         AI_ANIM_OT_add_library_clip_to_queue,
         AI_ANIM_OT_queue_all_exports,
         AI_ANIM_OT_add_clip_files,
         AI_ANIM_OT_edit_stitch_queue,
         AI_ANIM_OT_stitch_clips,
+        AI_ANIM_OT_save_stitch_recipe,
+        AI_ANIM_OT_restore_stitch_recipe,
+        AI_ANIM_OT_delete_stitch_recipe,
+        AI_ANIM_OT_export_stitch_recipe,
+        AI_ANIM_OT_import_stitch_recipe,
         AI_ANIM_OT_ai_direct_clips,
         AI_ANIM_OT_t2m_generate,
         AI_ANIM_OT_t2m_cancel,

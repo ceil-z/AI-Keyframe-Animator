@@ -2,7 +2,7 @@
 import os, json, subprocess, platform, sys, textwrap
 from pathlib import Path
 import bpy
-from .preferences import get_addon_preferences
+from .preferences import get_addon_preferences, draw_t2m_settings
 
 def managed_root():
     if sys.platform=="darwin":
@@ -28,7 +28,10 @@ def apply_setup(p,d):
     if d.get("backend") not in BACKENDS:raise ValueError("安装配置缺失或不合法")
     # Preserve cloud LLM provider/model/key and HF token; only change motion backend.
     p.t2m_provider=d["backend"]
-    if d.get("base_url"):p.t2m_base_url=d["base_url"]
+    if d.get("base_url"):
+        field={"HY_MOTION_LOCAL_BRIDGE":"t2m_bridge_url","HY_MOTION_COMFYUI":"t2m_comfy_url","HY_MOTION_CUSTOM":"t2m_custom_url"}.get(d["backend"])
+        if field:setattr(p,field,d["base_url"])
+        p.t2m_base_url=d["base_url"]
     if d.get("model") in ("HY-Motion-1.0","HY-Motion-1.0-Lite"):p.t2m_local_model=d["model"]
     if os.name=="nt" and d.get("flow_exe") and Path(d["flow_exe"]).is_file():p.flowhmr_exe_path=d["flow_exe"]
     if not p.flowhmr_mcp_url:p.flowhmr_mcp_url="http://127.0.0.1:60551/mcp"
@@ -86,7 +89,7 @@ class VIEW3D_PT_ai_backend_center(bpy.types.Panel):
     bl_order=0
     def draw(self,context):
         p=get_addon_preferences(context);l=self.layout;d=read_setup()
-        l.label(text="跨平台预览版 4.1.0",icon="PREFERENCES")
+        l.label(text="跨平台预览版 4.2.0",icon="PREFERENCES")
         if not p:l.label(text="插件偏好不可用");return
         l.operator("ai_anim.open_setup",icon="SETTINGS")
         l.operator("ai_anim.apply_setup",icon="IMPORT")
@@ -95,13 +98,9 @@ class VIEW3D_PT_ai_backend_center(bpy.types.Panel):
             l.label(text="安装目录："+str(ROOT)[-48:])
         else:l.label(text="未读取到安装向导配置")
         l.separator()
-        l.prop(p,"t2m_provider");l.prop(p,"t2m_base_url")
+        draw_t2m_settings(l,p)
         if p.t2m_provider in ("HY_MOTION_LOCAL_BRIDGE","HY_MOTION_COMFYUI"):
-            l.prop(p,"t2m_local_model");l.prop(p,"t2m_local_timeout")
-            if p.t2m_provider=="HY_MOTION_COMFYUI":l.prop(p,"t2m_gguf_name")
             l.operator("ai_anim.start_motion_backend",icon="PLAY")
-        else:l.prop(p,"t2m_auth_token")
-        l.operator("ai_anim.test_t2m_connection",icon="PLUGIN")
         l.separator()
         if os.name=="nt":
             l.prop(p,"flowhmr_exe_path")

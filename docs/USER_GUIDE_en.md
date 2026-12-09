@@ -1,10 +1,21 @@
-# AI Keyframe Animator 4.1.0 — Complete Installation and User Guide
+# AI Keyframe Animator 4.2.0 — Complete Installation and User Guide
 
 **Cross-platform preview · Unified Motion Studio**
 
-This guide covers the 4.1.0 Windows and macOS online setup packages and both Blender add-on archives. The English and Chinese guides describe the same features. The add-on UI itself is still primarily Chinese; English descriptions below retain important Chinese control names so that English-speaking users can locate them. This is documentation localization, not a fully localized UI.
+This guide covers the 4.2.0 Windows and macOS online setup packages and both Blender add-on archives. The English and Chinese guides describe the same features. The add-on UI itself is still primarily Chinese; English descriptions below retain important Chinese control names so that English-speaking users can locate them. This is documentation localization, not a fully localized UI.
 
 > This is a preview, not a complete offline installer. Windows/macOS installation, all Blender versions, and real model inference have not been validated end to end. Use a test project first. Blender, third-party executables, model weights, licensed body models, and personal API credentials are not bundled.
+
+
+## New in 4.2.0: smart stitching and ModelScope
+
+- Smart stitching (default), dynamics-aware bridge and phase-matched crossfade; seam contact correction, phase matching and root-motion continuity. Results depend on the rig and motion.
+- Collapsible, searchable library and long queue with adjustable row count; no fixed clip-count cap, subject to memory and timeline limits. Remove entries or recoverably move source files; protection checks open scenes only.
+- Save/restore and import/export editable `.aistitch.json` recipes. One archive per successful bake; pending archive retained on failure; previous Actions retained. Recipes reference source files. Trimming must retain at least two source frames; regenerate to see changes.
+- CPU-only computers can use HF cloud or a separately deployed ModelScope Studio. Configure the actual HTTPS Gradio root, dedicated access key and matching model, then test. Download `AI_Motion_Studio-4.2.0-ModelScope-Deploy.zip` for deployment or GPU Notebook export. A ModelScope account token alone is not a motion inference API.
+- Optional fallback on explicit HF quota exhaustion to an authorized ModelScope/local bridge/ComfyUI service; disabled by default, no fallback on uncertain network failure. Direct English prompts can skip the LLM director; valid matching cached motion is reused. ModelScope has its own quotas and possible costs; unlimited free inference is not promised.
+- The existing Windows/macOS wizard handles HF and local setup. Configure ModelScope manually in Blender's Backend Center. Recheck the selected backend and any legacy custom URL/key after applying a profile. HF keys are not reused for other backends.
+
 
 ## Contents
 
@@ -40,10 +51,11 @@ Workflow: import a skinned character and select its Armature; generate or import
 
 | Release asset | Purpose |
 |---|---|
-| `AI_Keyframe_Animator-4.1.0-Windows-Setup.zip` | Windows configuration wizard with both Blender archives |
-| `AI_Keyframe_Animator-4.1.0-macOS-Setup.zip` | macOS configuration wizard with both Blender archives |
-| `ai_keyframe_animator-4.1.0-blender42plus.zip` | Blender 4.2+ extension |
-| `ai_keyframe_animator-4.1.0-legacy36_41.zip` | Blender 3.6–4.1 legacy add-on, experimental |
+| `AI_Keyframe_Animator-4.2.0-Windows-Setup.zip` | Windows configuration wizard with both Blender archives |
+| `AI_Keyframe_Animator-4.2.0-macOS-Setup.zip` | macOS configuration wizard with both Blender archives |
+| `ai_keyframe_animator-4.2.0-blender42plus.zip` | Blender 4.2+ extension |
+| `ai_keyframe_animator-4.2.0-legacy36_41.zip` | Blender 3.6–4.1 legacy add-on, experimental |
+| `AI_Motion_Studio-4.2.0-ModelScope-Deploy.zip` | ModelScope Studio / Notebook deployment files |
 | `SHA256SUMS.txt` | Integrity checksums for release assets |
 
 Extract the entire Setup ZIP; do not install the outer archive as a Blender extension. Both Setup packages include English and Chinese README files, complete guides and license notices. If you already have the required backends, install only the appropriate inner add-on archive.
@@ -132,8 +144,8 @@ Option 5 requires an existing isolated ComfyUI source installation and its Pytho
 
 ## 05 Manual installation and upgrades
 
-- Blender 4.2+: Edit → Preferences → Get Extensions → menu → Install from Disk. Select `ai_keyframe_animator-4.1.0-blender42plus.zip`.
-- Blender 3.6–4.1: Edit → Preferences → Add-ons → Install, select `ai_keyframe_animator-4.1.0-legacy36_41.zip` and enable the add-on.
+- Blender 4.2+: Edit → Preferences → Get Extensions → menu → Install from Disk. Select `ai_keyframe_animator-4.2.0-blender42plus.zip`.
+- Blender 3.6–4.1: Edit → Preferences → Add-ons → Install, select `ai_keyframe_animator-4.2.0-legacy36_41.zip` and enable the add-on.
 - Linux: use the relevant archive above, start a compatible backend manually and configure its address.
 - Before upgrading, quit Blender and back up projects and preferences. Do not enable legacy and extension copies simultaneously; the project retains its original ID. Applying the setup profile changes backend settings but not the existing LLM key. Manual ZIP installation does not provision external programs or models.
 - After switching Blender versions, select the actual executable in setup and retest. Uninstalling the add-on does not remove model files, runtimes or caches. Back up and identify the directories before cleaning them; do not delete unrelated ComfyUI or FlowHMR projects.
@@ -178,7 +190,7 @@ Open the 3D Viewport sidebar (N) → `AI 动画` → panel 0.
 |---|---|
 | 打开安装/维护向导 — Open setup/maintenance | Launch the managed Windows/macOS script; may be absent after manual ZIP installation |
 | 应用安装向导配置 — Apply setup profile | Read `setup.json`; set text-motion backend, URL, model and Windows FlowHMR path; retain LLM settings and key |
-| 文生动作引擎 — Text-to-motion backend | Official HF cloud, official local bridge, local ComfyUI, custom Gradio |
+| 文生动作引擎 — Text-to-motion backend | Official HF cloud, ModelScope Studio, official local bridge, local ComfyUI, custom Gradio |
 | 服务地址 — Service address | Cloud Space; bridge port 7861; ComfyUI port 8188 |
 | 本地动作模型 — Local model | Lite by default; match installed weights and running service |
 | ComfyUI GGUF 文件名 — Encoder filename | Default `Qwen3-8B-Q4_K_M.gguf`; must match actual node options |
@@ -292,7 +304,7 @@ Choose `电影长剧情自动拆段` (Automatically segment a long story). Enter
 | 随机种子 — Seed | 0 random; positive fixed for cache reuse; outputs need not match across backends |
 | 防穿模外展 — Arm clearance | 8° shared with stitching; adjust to character proportions |
 | 生成后自动拼接 — Auto stitch | On; select target Armature first |
-| 追加到队列 — Append queue | Off; enable to combine with existing video or FBX clips |
+| 追加到队列 — Append queue | On; off backs up and replaces existing queue |
 
 Change the seed, prompt or clips if dissatisfied. Cached clips can be reused. LLM skeletal refinement differs from true HY-Motion generation. HY-Motion generates character motion, not prop motion; solve props afterward. Cancelling the local generation wait in Blender may leave computation running; use the corresponding console to stop your own task if needed.
 
@@ -308,10 +320,10 @@ Open `3. 电影长动作无缝拼接 (动作库/队列)`. Scan a directory conta
 | AI排片 — AI clip director | Select/order library clips with an LLM, not generate new motion |
 | 队列上移/下移 — Move up/down | Change playback order |
 | 复制/删除/清空 — Duplicate/remove/clear | Edit queue, not delete source files |
-| 裁头、裁尾 — Trim start/end | 2 frames each by default; 0 preserves boundaries |
+| 裁头、裁尾 — Trim start/end | 0 frames each by default; 0 preserves boundaries |
 | 倍速 — Speed | 1.0; higher speeds up, lower slows down |
-| 过渡方式 — Transition | Crossfade by default; transition bridge also available |
-| 过渡帧 — Transition frames | 18 by default; adjust to frame rate and poses |
+| 过渡方式 — Transition | Smart stitching by default; phase-matched crossfade and dynamics-aware bridge also available |
+| 过渡帧 — Transition frames | 10 by default; adjust to frame rate and poses |
 | 自动接续位置 — Position chaining | On; next clip XY starts at previous clip's end |
 | 自动对齐朝向 — Facing alignment | On; align next clip orientation |
 | 起始帧 — Start frame | 1 |
@@ -361,7 +373,7 @@ Example: for harmonica playing at frames 40–80, select the right-arm region an
 
 ## 13 Universal Prop Studio: controls and examples
 
-This section documents the 3.3.0 prop engine retained in 4.1.0.
+This section documents the 3.3.0 prop engine retained in 4.2.0.
 
 ### Minimal workflow
 
