@@ -73,6 +73,6 @@ def build():
         check(name,data)
         (DIST/name).write_bytes(data)
         release_files.append(DIST/name)
-    (DIST/"SHA256SUMS.txt").write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(release_files)),encoding="ascii")
+    (DIST/"SHA256SUMS.txt").write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(release_files)),encoding="ascii",newline="\n")
     return release_files
 if __name__=="__main__":build()
