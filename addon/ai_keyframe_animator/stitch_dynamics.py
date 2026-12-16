@@ -275,7 +275,7 @@ def assemble(sampled_list,bones,keys,forward,scale,anchor,report,fps,search_fram
                 r[k]=(expq(decay(dr,dw,u,duration))@r[k]).normalized()
                 for bn,(d,v) in corr.items():
                     bc[bn][k]=(expq(decay(d,v,u,duration))@bc[bn][k]).normalized()
-            intervals.append((max(0,n-1),n+duration,False))
+            intervals.append((max(0,n-1),n+duration-1,False))
             report.seam_frames.append(report.frame_start+n)
             last_start=n+duration
         else:

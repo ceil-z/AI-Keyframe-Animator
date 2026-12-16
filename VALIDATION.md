@@ -1,9 +1,7 @@
-# Validation status — 4.2.2 Unified Motion Studio Preview
+# Validation status — 4.4.0 Simplification and Stability
 
 Completed in this environment:
-- 19 Python regression tests passed, including four new backend-policy tests, procedural CPU templates, cached motion, simulated MDM/DiP worker, actual loopback HTTP bridge with a simulated inference engine, mocked ComfyUI route, explicit HF-quota fallback, all eight setup profiles and key isolation, locked director/remote request/fallback blocking, queue and library tests.
-- macOS Setup.command and StartBackend.command shell syntax checks passed.
-- Release builder verifies Python 3.10-compatible syntax, version consistency, common secret patterns, ZIP CRC and member paths, and SHA256 for release assets.
-- Public GitHub main/README and Releases inspected; v4.2.0 (release commit 6d4bb17) is the published baseline. Source changes based on the local 4.2.1 bundle; no full remote clone or file-by-file remote diff.
-
-Not validated: real MDM/DiP or HY-Motion/ComfyUI inference, real FlowHMR pipeline, GPU/RAM/speed, Blender runtime registration/retargeting, Windows PowerShell syntax execution, Windows/macOS installation, remote GitHub Actions or cloud deployment. The lock is scoped to text-to-motion requests; local services may contact external systems independently. ModelScope is optional and may incur fees. No paid resources were used for these tests.
+- Blender 5.0 headless register/unregister/re-register checks; all addon Python modules compile; the six remaining panels draw with a mock layout; no `prop_*` modules, `ai_prop.*` operators, `VIEW3D_PT_ai_prop_studio` panel or `ai_prop_studio` scene property remain.
+- 8 headless regression tests for refinement and stitching: unkeyed bones keep constant angles during refinement (no accumulation), keyed refinement, smooth/arm-clearance/grounding repair, SMART/CROSSFADE/BRIDGE stitching, corrupt `.hymotion.json` skip, multi-actor retargeting with a corrupt JSON warning and AXIS_ANGLE bones.
+- Python unit tests via `python -m unittest discover -s tests -p "test_*.py"`; release builder checks Python 3.10-compatible syntax, version consistency, credential patterns, ZIP CRC/member paths and SHA256.
+- Not validated: Windows/macOS installation, GitHub Actions execution, Blender 4.2 runtime, real FlowHMR/HY-Motion/MDM/DiP inference, real user `.blend` projects or GUI interaction.

@@ -17,10 +17,10 @@ from __future__ import annotations
 bl_info = {
     "name": "AI Keyframe Animator",
     "author": "AI Keyframe Animator Contributors",
-    "version": (4, 2, 2),
+    "version": (4, 4, 0),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > AI 动画",
-    "description": "Video/text motion, motion stitching and rigid prop interaction",
+    "description": "Video/text motion, motion stitching, skeletal repair and simple pose generation",
     "category": "Animation",
 }
 
@@ -118,7 +118,7 @@ if bpy is not None:
         VIEW3D_PT_ai_text_to_mocap,
     )
 
-    from . import prop_studio, backend_center
+    from . import backend_center
 
     CLASSES = (
         AIKeyframeAnimatorPreferences,
@@ -197,7 +197,6 @@ def register() -> None:
     for cls in CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.Scene.ai_keyframe_animator = PointerProperty(type=AIKeyframeAnimatorSceneProps)
-    prop_studio.register()
     backend_center.register()
 
 
@@ -205,7 +204,6 @@ def unregister() -> None:
     if bpy is None:
         return
     backend_center.unregister()
-    prop_studio.unregister()
     cancel_active_generation()
     cancel_active_t2m_generation()
     cancel_active_flowhmr_task()

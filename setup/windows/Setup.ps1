@@ -3,8 +3,8 @@ $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $Root = Join-Path $env:LOCALAPPDATA "AIKeyframeAnimator"
 $Source = $PSScriptRoot
-$Addon = "ai_keyframe_animator-4.2.2-blender42plus.zip"
-$Legacy = "ai_keyframe_animator-4.2.2-legacy36_41.zip"
+$Addon = "ai_keyframe_animator-4.4.0-blender42plus.zip"
+$Legacy = "ai_keyframe_animator-4.4.0-legacy36_41.zip"
 New-Item -ItemType Directory -Force -Path $Root | Out-Null
 if ([IO.Path]::GetFullPath($Source) -ne [IO.Path]::GetFullPath($Root)) {
   foreach($f in @("Setup.ps1","Setup.cmd","StartBackend.ps1","StartBackend.cmd",$Addon,$Legacy,"README.md","README_zh.md","USER_GUIDE_zh.md","USER_GUIDE_en.md","PUBLISH_zh.md","PUBLISH_en.md","FREE_CPU_zh.md","FREE_CPU_en.md","runtime")) {
@@ -263,7 +263,7 @@ function Cloud {
   Write-Host "云端模式已保存；HF 与 DeepSeek Key 在 Blender 偏好设置中由用户自行配置。"
 }
 while($true){
-  Write-Host "`n=== AI Keyframe Animator 4.2.2 | Windows 安装 / 维护向导 ===" -ForegroundColor Cyan
+  Write-Host "`n=== AI Keyframe Animator 4.4.0 | Windows 安装 / 维护向导 ===" -ForegroundColor Cyan
   Write-Host "1 硬件检测 / 查看当前配置"
   Write-Host "2 云端模式（任意电脑，保留 API 配额限制）"
   Write-Host "3 安装 FlowHMR Windows / 绑定已有桌面端"

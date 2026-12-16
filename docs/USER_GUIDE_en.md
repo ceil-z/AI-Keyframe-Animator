@@ -1,21 +1,29 @@
-# AI Keyframe Animator 4.2.2 — Complete Installation and User Guide
+# AI Keyframe Animator 4.4.0 — Complete Installation and User Guide
 
-> **4.2.2: unified multi-backend preview.** New users default to procedural CPU and the text-motion no-cloud-cost lock. All eight backends remain available. The lock permits procedural CPU, MDM, DiP and loopback-only local HY-Motion/ComfyUI; it skips the director API, uses direct English prompts (procedural supports Chinese) and blocks remote fallbacks. Cloud/custom service use requires explicit manual unlocking; applying setup profiles never unlocks access. Independent services may themselves contact external providers. All neural models require separate dependencies and weights; real inference remains unverified. [CPU guide](FREE_CPU_en.md).
+> **4.4.0: simplification and stability preview.** The Universal Prop Studio (rigid-prop interaction) has been removed entirely to keep the add-on focused on character motion. New users still default to procedural CPU with the text-motion no-cloud-cost lock; all eight text-motion backends remain available. This release fixes unkeyed-bone offset accumulation and Euler discontinuities in local refinement, missing hips channels and AXIS_ANGLE baking in stitching/multi-actor retargeting, corrupt `.hymotion.json` handling, the extra SMART seam frame, and common English phrasing in procedural text motion. Real neural inference remains unverified. [CPU guide](FREE_CPU_en.md).
 
 
 **Cross-platform preview · Unified Motion Studio**
 
-This guide covers the 4.2.0 Windows and macOS online setup packages and both Blender add-on archives. The English and Chinese guides describe the same features. The add-on UI itself is still primarily Chinese; English descriptions below retain important Chinese control names so that English-speaking users can locate them. This is documentation localization, not a fully localized UI.
+This guide covers the 4.4.0 Windows and macOS online setup packages and both Blender add-on archives. The English and Chinese guides describe the same features. The add-on UI itself is still primarily Chinese; English descriptions below retain important Chinese control names so that English-speaking users can locate them. This is documentation localization, not a fully localized UI.
 
 > This is a preview, not a complete offline installer. Windows/macOS installation, all Blender versions, and real model inference have not been validated end to end. Use a test project first. Blender, third-party executables, model weights, licensed body models, and personal API credentials are not bundled.
 
+
+## What's new in 4.4.0: simplification and stability
+
+- Removed the Universal Prop Studio module, panel, operators and scene settings entirely; the add-on keeps panels 0–4 (Backend Center, FlowHMR video mocap, HY-Motion text-to-motion, motion library/stitching, skeletal refinement).
+- Local skeletal refinement: unkeyed bones no longer accumulate offsets frame by frame, and Euler wraparound is handled with continuous conversion in refinement, smoothing, arm clearance and grounding.
+- Motion library/stitching and multi-actor retargeting: missing hips channels no longer raise errors; AXIS_ANGLE bones are baked using their actual rotation mode; corrupt `.hymotion.json` files are skipped with a warning; SMART seams no longer add an extra frame.
+- Procedural text motion accepts common English phrasings such as `raises both arms`.
+- Existing prop Actions or prop-related custom data in older projects remain ordinary data; they are preserved but no longer have a panel entry.
 
 ## Previous release: 4.2.0: smart stitching and ModelScope
 
 - Smart stitching (default), dynamics-aware bridge and phase-matched crossfade; seam contact correction, phase matching and root-motion continuity. Results depend on the rig and motion.
 - Collapsible, searchable library and long queue with adjustable row count; no fixed clip-count cap, subject to memory and timeline limits. Remove entries or recoverably move source files; protection checks open scenes only.
 - Save/restore and import/export editable `.aistitch.json` recipes. One archive per successful bake; pending archive retained on failure; previous Actions retained. Recipes reference source files. Trimming must retain at least two source frames; regenerate to see changes.
-- CPU-only computers can use HF cloud or a separately deployed ModelScope Studio. Configure the actual HTTPS Gradio root, dedicated access key and matching model, then test. Download `AI_Motion_Studio-4.2.2-ModelScope-Deploy.zip` for deployment or GPU Notebook export. A ModelScope account token alone is not a motion inference API.
+- CPU-only computers can use HF cloud or a separately deployed ModelScope Studio. Configure the actual HTTPS Gradio root, dedicated access key and matching model, then test. Download `AI_Motion_Studio-4.4.0-ModelScope-Deploy.zip` for deployment or GPU Notebook export. A ModelScope account token alone is not a motion inference API.
 - Optional fallback on explicit HF quota exhaustion to an authorized ModelScope/local bridge/ComfyUI service; disabled by default, no fallback on uncertain network failure. Direct English prompts can skip the LLM director; valid matching cached motion is reused. ModelScope has its own quotas and possible costs; unlimited free inference is not promised.
 - The existing Windows/macOS wizard handles HF and local setup. Configure ModelScope manually in Blender's Backend Center. Recheck the selected backend and any legacy custom URL/key after applying a profile. HF keys are not reused for other backends.
 
@@ -34,8 +42,7 @@ This guide covers the 4.2.0 Windows and macOS online setup packages and both Ble
 10. Text-to-motion (HY-Motion)
 11. Motion library, retargeting and stitching
 12. Local skeletal refinement and simple motion
-13. Universal Prop Studio: controls and examples
-14. Troubleshooting, privacy and limitations
+13. Troubleshooting, privacy and limitations
 
 ## 01 Feature overview
 
@@ -46,19 +53,18 @@ This guide covers the 4.2.0 Windows and macOS online setup packages and both Ble
 | 2. 文字直出长动捕 (HY-Motion 1.0) — Text-to-Motion | Single clips, automatic story segmentation, cached clips |
 | 3. 电影长动作无缝拼接 (动作库/队列) — Motion Library / Stitching | Browse FBX, BVH and HY-Motion JSON, arrange clips, retarget and blend |
 | 4. AI 骨骼局部精修 & 简单动作 — Skeletal Refinement | Local grounding, smoothing, arm clearance, AI refinement |
-| 通用道具交互 · Universal Prop Studio | Rigid-prop sockets, pickup/place, gripping, playing instruments, hover, throwing and dribbling |
 
-Workflow: import a skinned character and select its Armature; generate or import character motion, stitch and refine it; then plan and bake a separate Action for a rigid prop. Replan and rebake the prop after changing character motion. Automatic retargeting does not guarantee support for every bone naming convention or specialized control rig.
+Workflow: import a skinned character and select its Armature; generate or import character motion, stitch and refine it. Automatic retargeting does not guarantee support for every bone naming convention or specialized control rig.
 
 ## 02 Download and package selection
 
 | Release asset | Purpose |
 |---|---|
-| `AI_Keyframe_Animator-4.2.2-Windows-Setup.zip` | Windows configuration wizard with both Blender archives |
-| `AI_Keyframe_Animator-4.2.2-macOS-Setup.zip` | macOS configuration wizard with both Blender archives |
-| `ai_keyframe_animator-4.2.2-blender42plus.zip` | Blender 4.2+ extension |
-| `ai_keyframe_animator-4.2.2-legacy36_41.zip` | Blender 3.6–4.1 legacy add-on, experimental |
-| `AI_Motion_Studio-4.2.2-ModelScope-Deploy.zip` | ModelScope Studio / Notebook deployment files |
+| `AI_Keyframe_Animator-4.4.0-Windows-Setup.zip` | Windows configuration wizard with both Blender archives |
+| `AI_Keyframe_Animator-4.4.0-macOS-Setup.zip` | macOS configuration wizard with both Blender archives |
+| `ai_keyframe_animator-4.4.0-blender42plus.zip` | Blender 4.2+ extension |
+| `ai_keyframe_animator-4.4.0-legacy36_41.zip` | Blender 3.6–4.1 legacy add-on, experimental |
+| `AI_Motion_Studio-4.4.0-ModelScope-Deploy.zip` | ModelScope Studio / Notebook deployment files |
 | `SHA256SUMS.txt` | Integrity checksums for release assets |
 
 Extract the entire Setup ZIP; do not install the outer archive as a Blender extension. Both Setup packages include English and Chinese README files, complete guides and license notices. If you already have the required backends, install only the appropriate inner add-on archive.
@@ -147,8 +153,8 @@ Option 5 requires an existing isolated ComfyUI source installation and its Pytho
 
 ## 05 Manual installation and upgrades
 
-- Blender 4.2+: Edit → Preferences → Get Extensions → menu → Install from Disk. Select `ai_keyframe_animator-4.2.2-blender42plus.zip`.
-- Blender 3.6–4.1: Edit → Preferences → Add-ons → Install, select `ai_keyframe_animator-4.2.2-legacy36_41.zip` and enable the add-on.
+- Blender 4.2+: Edit → Preferences → Get Extensions → menu → Install from Disk. Select `ai_keyframe_animator-4.4.0-blender42plus.zip`.
+- Blender 3.6–4.1: Edit → Preferences → Add-ons → Install, select `ai_keyframe_animator-4.4.0-legacy36_41.zip` and enable the add-on.
 - Linux: use the relevant archive above, start a compatible backend manually and configure its address.
 - Before upgrading, quit Blender and back up projects and preferences. Do not enable legacy and extension copies simultaneously; the project retains its original ID. Applying the setup profile changes backend settings but not the existing LLM key. Manual ZIP installation does not provision external programs or models.
 - After switching Blender versions, select the actual executable in setup and retest. Uninstalling the add-on does not remove model files, runtimes or caches. Back up and identify the directories before cleaning them; do not delete unrelated ComfyUI or FlowHMR projects.
@@ -179,9 +185,9 @@ The full official model's reference VRAM requirements exclude optional prompt en
 
 Launch Blender → press N in the 3D Viewport → `AI 动画`. Apply the configuration and test the LLM, HY-Motion and FlowHMR services as applicable to your installation. Enter your own keys and keep them out of public screenshots.
 
-Import a skinned character, select its Armature and first generate a 2–3-second English action, for example `A person walks forward for two steps.` For video, try a short, static-camera single-person clip. Check frame range, motion, root translation and orientation. Test stitching with two clips, then plan and bake one prop. Save a separate test project before tackling complicated shots.
+Import a skinned character, select its Armature and first generate a 2–3-second English action, for example `A person walks forward for two steps.` For video, try a short, static-camera single-person clip. Check frame range, motion, root translation and orientation. Test stitching with two clips and local skeletal refinement. Save a separate test project before tackling complicated shots.
 
-A successful connection alone is not acceptance: text-to-motion must actually produce, import and play a clip; video mocap must export/import real motion; stitching must have acceptable seams; prop baking must create an Action with suitable contacts, dimensions and ground clearance. Read backend logs when a test fails.
+A successful connection alone is not acceptance: text-to-motion must actually produce, import and play a clip; video mocap must export/import real motion; stitching must have acceptable seams; refinement must keep feet grounded and reduce jitter without disturbing other bones. Read backend logs when a test fails.
 
 ## 08 Backend center and API preferences
 
@@ -249,12 +255,12 @@ Remote requests require Blender's online access permission where applicable. HF 
 This direct submission workflow requires the compatible FlowHMR desktop MCP; on macOS use the FBX import alternative in section 04.
 
 1. Prepare FlowHMR runtime and models in the desktop app and start MCP.
-2. Import a skinned GLB/FBX character into Blender and select its Armature. A prop is not required for video mocap.
+2. Import a skinned GLB/FBX character into Blender and select its Armature.
 3. Expand `1. 本机 FlowHMR 视频动捕 & 多人互动` and test MCP.
 4. Choose a local MP4/MOV/AVI/MKV/WEBM or other supported video; use automatic protagonist selection for a single actor.
 5. Review parameters and click `提交视频到 FlowHMR 动捕并接续` (Submit video for mocap and stitching).
 6. With automatic stitching enabled, exported motions enter the existing retargeting/stitching process for the selected character. Otherwise, work with the library/queue manually.
-7. Play and inspect facing, hand/foot positions and frame range. Refine if needed before prop animation.
+7. Play and inspect facing, hand/foot positions and frame range. Refine if needed.
 
 | Parameter | Default / use |
 |---|---|
@@ -309,7 +315,7 @@ Choose `电影长剧情自动拆段` (Automatically segment a long story). Enter
 | 生成后自动拼接 — Auto stitch | On; select target Armature first |
 | 追加到队列 — Append queue | On; off backs up and replaces existing queue |
 
-Change the seed, prompt or clips if dissatisfied. Cached clips can be reused. LLM skeletal refinement differs from true HY-Motion generation. HY-Motion generates character motion, not prop motion; solve props afterward. Cancelling the local generation wait in Blender may leave computation running; use the corresponding console to stop your own task if needed.
+Change the seed, prompt or clips if dissatisfied. Cached clips can be reused. LLM skeletal refinement differs from true HY-Motion generation. Cancelling the local generation wait in Blender may leave computation running; use the corresponding console to stop your own task if needed.
 
 ## 11 Motion library, retargeting and stitching
 
@@ -336,7 +342,7 @@ Open `3. 电影长动作无缝拼接 (动作库/队列)`. Scan a directory conta
 
 Crossfade overlaps the adjacent clips and blends poses, useful for similar boundaries. The transition bridge preserves both clip boundaries and inserts a transition, useful for larger pose differences. Inspect seams, foot contact, root movement and orientation. Excessive overlap can remove important gestures.
 
-Example: video-captured walk → text-generated wave → existing FBX turn. Arrange the three clips, select the target Armature and click `一键无缝拼接生成长动作` (Generate stitched long motion). Plan props only after character motion is finalized.
+Example: video-captured walk → text-generated wave → existing FBX turn. Arrange the three clips, select the target Armature and click `一键无缝拼接生成长动作` (Generate stitched long motion).
 
 ## 12 Local skeletal refinement and simple motion
 
@@ -370,230 +376,11 @@ These operations modify bones within the specified range; they neither rerun vid
 | 查看/改JSON、应用JSON — Inspect/edit/apply JSON | Review and apply generated result |
 | 清除范围关键帧（X）— Clear range keys | Deletes keys in target channels; use carefully |
 
-Advanced skeleton recognition defaults: include selected armatures in Object Mode, skip finger/end helper bones, protect FK bone integrity, enable finger gestures and read existing motion summaries. Finger gesture generation is an original simple-motion/refinement feature, not automatic per-finger prop grasp optimization. When motion summaries are read, selected bone and motion data may be sent to the configured LLM; consider privacy.
+Advanced skeleton recognition defaults: include selected armatures in Object Mode, skip finger/end helper bones, protect FK bone integrity, enable finger gestures and read existing motion summaries. When motion summaries are read, selected bone and motion data may be sent to the configured LLM; consider privacy.
 
-Example: for harmonica playing at frames 40–80, select the right-arm region and request “Preserve the legs and body rhythm; move the right wrist slightly closer to the mouth, with a naturally bent elbow.” Inspect and apply. Replan the prop after refining character motion.
+Example: for harmonica playing at frames 40–80, select the right-arm region and request “Preserve the legs and body rhythm; move the right wrist slightly closer to the mouth, with a naturally bent elbow.” Inspect and apply. Save a project copy before applying.
 
-## 13 Universal Prop Studio: controls and examples
-
-This section documents the 3.3.0 prop engine retained in 4.2.0.
-
-### Minimal workflow
-
-1. Import the character and prop: File → Import → glTF 2.0 for GLB, FBX for FBX.
-2. Play the existing character motion and check that it contains the required performance. A rigged static character alone has no motion.
-3. In Object Mode select the Armature and a separate rigid prop root. Click `从选中对象绑定` (Bind selected objects), or assign both in the panel.
-4. Click `使用角色动作 / 场景范围` (Use character Action / scene range). An active single Action supplies its range; active NLA uses the scene range. Manual start/end are also available.
-5. Enter prop semantics (e.g. sword, harmonica, basketball, phone) and optionally a motion description. Usually leave template and geometry mode on Auto.
-6. Enable `替身模型` (Surrogate model) only when geometry differs from the intended role (e.g. a harmonica used as a ball).
-7. Preview and check contact sockets, save overrides or calibrate the full pose when necessary.
-8. Click `本地检测接触 / 生成计划` (Local contact detection / plan) or `AI 文本导演` (AI director) for complex sequences.
-9. Inspect stages and frames, then click `烘焙道具动作（独立 Action）` (Bake prop Action). Play and verify.
-
-The prop must be a separate Mesh, Curve or Empty root with mesh children; dribbling requires a mesh. The root cannot have a parent, active constraints, active NLA/drivers, nonzero Delta Transform or negative scale. If necessary use Alt+P → Clear Parent and Keep Transformation on the prop, not the character skeleton. Handle props individually. Replan and rebake after changes to character motion, timing, ground or dimensions.
-
-### Binding and frame range
-
-| Control | Purpose |
-|---|---|
-| 角色骨架 — Character | Select Armature, not skinned Mesh |
-| 道具 / 根对象 — Prop/root | Independent rigid root |
-| 主手 / 口袋侧 — Primary hand/pocket side | Right hand default; auto dribble hand may override |
-| 起始帧 / 结束帧 — Start/end | Default 1–120; use actual motion, maximum 6001 frames per bake |
-| 使用角色动作 / 场景范围 — Sync range | Fill automatically, then adjust if needed |
-
-### Semantics, scale and trajectory
-
-| Control | Default | Description |
-|---|---:|---|
-| 道具语义（实际用途）— Prop semantics | Blank | Intended object; if blank infer geometry type from description, template or object name |
-| 替身模型 — Surrogate | Off | Use one geometry for a different role; not real structure recognition |
-| 道具动作描述 — Motion description | Blank | Grab, place, fly, receive etc.; specify complex actions |
-| 动作模板 — Template | Auto | Select an explicit mode if needed |
-| 几何分析类型 — Geometry type | Auto | Sword/blade, harmonica, tool, vessel, phone/book, ball, generic rigid object |
-| 自动适配模型尺寸 — Auto scale | On | Scale longest reference dimension by character height; disable if already correctly sized |
-| 长度 / 身高（0=预设）— Length/height | 0 | 0 uses semantic preset; 0.6 is 60% of height, not meters |
-| 接触过渡帧 — Contact blend | 6 | Blend before target contact; 0 snaps; long blends may move too early. Dribble has its own solver |
-| 场景目标 A/B — Scene targets | Blank | Pickup/place location or custom external/body anchor |
-| 悬浮前向距离 / 身高 — Hover distance | 0.220 | Forward offset from primary hand in character direction, 22% height |
-| 悬浮高度 / 身高 — Hover height | 0.100 | Upward offset from hand, 10% height; negative allowed |
-| 旋转圈数 — Spin turns | 1 | Local hover/throw rotation; integer turns for throw end orientation; AI plan can set values |
-| 悬浮轨迹平滑半径（帧）— Hover smoothing | 2 | 0 none, 2 default, 4–6 stronger; hover position only |
-| 本地检测接触 / 生成计划 — Local plan | — | Estimate events/contact timing offline |
-| AI 文本导演（仅生成阶段计划）— AI director | — | LLM returns constrained event JSON using prompt, sampled motion and geometric evidence; not per-frame positions |
-| 文本 / 读取 — Text export/read | — | Inspect, edit and import plan in Blender Text Editor |
-| 烘焙道具动作（独立 Action）— Bake | — | Calculate and write per-frame prop keys |
-| 恢复道具上一个 Action — Restore previous | — | Restore prior Action or original transform if no previous animation; new Action remains |
-
-Default length/height presets: sword 0.60, harmonica 0.075, long-handled tool 0.30, vessel 0.13, phone/book 0.10, ball 0.14, generic 0.15. These are animation presets, not physical measurements. Cartoon characters such as Nailong have different proportions from humans; adjust to the shot.
-
-### Motion templates
-
-| Chinese template / English meaning | Use |
-|---|---|
-| 自动识别描述 — Auto | Limited local semantic rules; ball also attempts repeated push-cycle detection |
-| 持续手持 / 挥剑 — Hold/swing | Track hand position and rotation throughout |
-| 从口袋取出 — Retrieve | Move from body storage anchor to hand |
-| 掏出并吹奏 / 手到嘴 — Retrieve and use mouth | Storage → hand → mouth → leave, optionally return |
-| 凌空随手 / 御剑 — Hover | Hand-driven suspended motion and spin |
-| 抛出并接住 — Throw/catch | Arc between release and receive endpoints |
-| 篮球运球 / 地面反弹 — Dribble | Repeated single-hand push, release, ground contact, bounce, receive |
-| 双手持物 — Two-hand hold | Preserve primary grip, rotate toward secondary grip and report residual error |
-| 左右手交接 — Hand transfer | Estimate handoff based on hand proximity |
-| 拿起 / 放置 — Pick/place | Scene targets A/B |
-| 喝水 / 进食 / 使用嘴部 — Drink/eat | Hand-to-mouth |
-| 耳边使用 / 打电话 — Phone/ear | Hand-to-ear |
-| 佩戴到头部 — Wear | Hand-to-head |
-
-Local Auto is not unrestricted natural-language reasoning. An object name alone does not always establish an interaction; complex motions usually need a description, explicit template or edited plan. Dribbling additionally detects repeated motion cycles.
-
-### Contact sockets and geometric recognition
-
-`预览 / 刷新道具接触点` (Preview/refresh sockets) creates child Empty markers on the prop.
-
-| Socket ID | Meaning |
-|---|---|
-| `GRIP_R` / `GRIP_L` | Right/left grip |
-| `USE` | Functional contact, e.g. mouthpiece, cup rim, working tip |
-| `BASE` | Bottom reference for placement |
-| `CENTER` | Geometric center reference |
-| `CUSTOM_A` / `CUSTOM_B` | User-defined point |
-
-Preview → select and move a marker → select the same socket in the panel → save its marker position. Alternatively place the 3D Cursor and use `用 3D 光标保存接触点` (Save socket from 3D Cursor). To show a custom marker, select its ID then refresh. Reset an override to recalculate; hide only hides the markers. Refresh overwrites unsaved edits. Positions are saved in object-local coordinates, per model and semantic role, in the project.
-
-For a real sword the solver estimates the guard and handle using the principal axis and cross-section widths. In prior offline tests the sample sword's guard was estimated at 27.5% of length from the handle end, the grip at 17.0%, and guard-width contrast at 3.539; it passed the geometry threshold. A harmonica treated as a real sword failed. Unusual blades or swords without obvious guards need a manually verified grip. A two-hand sword requires two distinct handle points.
-
-### Advanced anchors, pose calibration and IK
-
-| Control | Default / purpose |
-|---|---|
-| 嘴部覆盖锚点 / 口袋覆盖锚点 — Mouth/pocket override | Empty following head or hips replaces estimated position |
-| 光标→嘴部 / 光标→口袋 — Cursor to mouth/pocket | Create head/hip bone-parented Empty at cursor |
-| 自定义骨骼名称；骨骼→目标 A/B — Bone target | Exact bone name; create moving target at cursor |
-| 耳侧横向 / 身高 — Ear lateral | 0.055 |
-| 耳侧高度 / 身高 — Ear height | 0.060 |
-| 嘴部前移 / 身高 — Mouth forward | 0.055 |
-| 嘴部上移 / 身高 — Mouth up | 0.025 |
-| 口袋侧移 / 身高 — Pocket lateral | 0.100 |
-| 口袋前移 / 身高 — Pocket forward | 0.055 |
-| 口袋上移 / 身高 — Pocket up | -0.065 |
-| 掌心位置（腕到指根比例）— Palm position | 0.65, wrist-to-middle-finger-base interpolation with finger bones |
-| 无指骨时掌心偏移 / 身高 — Palm fallback | 0.035 |
-| 记录状态 / 记录当前道具姿态 — Record pose | Convert current world pose to relative body/scene-anchor matrix, saving position, orientation and scale |
-| 清除当前状态校准 — Clear calibration | Remove selected state's record |
-| 嘴部接触时修正主手腕 — Mouth wrist IK | Off by default; attempts two-bone IK with compatible FK arms, not full-body/two-hand IK |
-| 移除本插件手腕修正 — Remove wrist repair | Remove plugin-added targets/constraints, not original Action |
-
-For a large-headed, short-armed cartoon character such as Nailong, place and orient the 3D Cursor at the lips and use `光标→嘴部`. A “pocket” can be a virtual body storage point or scene target. Position it to match the actual performance. Keep prop scale consistent across calibrations. Manual socket overrides take precedence over corresponding AUTO full-pose calibration. If orientation is still wrong, clear the socket override and record a full pose, or edit the plan's `rotation_deg`.
-
-### Six practical examples
-
-Each example assumes the character already has the relevant motion; a description cannot create missing character performance through Prop Studio.
-
-#### 1. Swinging a sword
-
-Semantics: sword (`宝剑`); Surrogate off; Hold/swing template. Description: “Hold the sword by its handle in the right hand and swing it, keeping the handle in the palm.” Preview `GRIP_R`, check, plan locally and bake. If blade direction is wrong, position it correctly and record the right-hand pose.
-
-#### 2. Telekinetic sword
-
-Semantics: sword; Hover template. Try distance 0.30, height 0.15, 2 spin turns and smoothing radius 3. Use local planning for pure hovering. For hold → release → spin → return to the other hand, use AI director or explicit JSON stages. Verify receiving endpoints.
-
-#### 3. Cartoon character playing harmonica
-
-Semantics: harmonica (`口琴`); Retrieve and use mouth template. Prompt: “Take the harmonica from the right-side storage point, lift it to the mouth horizontally, play, then put it back.” Set mouth and storage anchors first; preview grip and `USE`, plan and bake. Check lip and grip contact; try optional mouth IK only if appropriate.
-
-#### 4. Pick up and place a box
-
-Create an Empty at the correct surface position on each table (Shift+A → Empty → Plain Axes), assign A and B. Semantics: box; Pick/place template. Prompt: “Pick up the box from table A and place it on table B.” Do not use table object origins in place of actual surface contact positions. Character motion must reach both targets.
-
-#### 5. Continuous basketball dribbling
-
-Semantics: basketball (`篮球`); description can be blank; Template and Geometry Auto. Auto hand and estimated horizontal ground enabled by default; length/height 0 uses preset 0.14.
-
-The plan displays release → bounce → catch frames. Auto requires at least two credible complete cycles. Explicit Dribble mode or a dribbling description can accept one. A ball label without enough credible cycles produces a notice and a temporary hold plan; explicit dribble detection failure reports an error.
-
-The solver uses the actual mesh's upper/lower bounds and a fixed rotation to build a hand-to-ground bounce. Horizontal displacement follows release/receive positions. Outside complete cycles the prop follows the hand. This is not rigid-body simulation.
-
-| Dribble control | Default / meaning |
-|---|---|
-| 自动识别运球手 — Auto hand | On; compares both hands' cycle count/quality; off uses primary hand |
-| 运球地面 — Ground | Auto from low foot positions; near zero uses Z=0 |
-| 指定世界 Z — World Z | 0.0; manually adjustable |
-| 地面对象 / Empty — Ground object | Static horizontal mesh's highest world Z or Empty origin Z |
-| 最小手部摆幅 / 身高 — Minimum amplitude | 0.035; lower may detect subtle gestures or more false positives |
-| 掌面向下偏移 / 身高 — Palm surface offset | 0.006; refine estimated hand-surface height |
-
-If the ball is too large, the hand too low, or the floor wrong, adjust dimensions and ground first. High-speed motions may require effective gravity adjustment to fit observed timing, not strict physical dynamics.
-
-#### 6. One harmonica as multiple surrogate objects
-
-Enable Surrogate, change role/description, and choose the appropriate mode: phone → ear, cup → mouth, ball → two hands or dribble, hat → head. Geometry remains a harmonica; contact is estimated from actual mesh. Semantic size presets may change unless Auto scale is disabled. Surrogate tests do not prove true cup-handle, sword-hilt or spherical collision accuracy.
-
-### Advanced JSON editing
-
-Export the plan to Blender Text Editor, edit it, select the Text datablock and read it back before baking. Frame values below are illustrative and must match your real animation.
-
-Harmonica example, frames 1–120:
-
-```json
-{
-  "summary": "Retrieve, play and return",
-  "phases": [
-    {"frame": 1, "state": "POCKET"},
-    {"frame": 24, "state": "RIGHT_HAND", "blend": 3},
-    {"frame": 48, "state": "MOUTH", "blend": 8},
-    {"frame": 90, "state": "RIGHT_HAND", "blend": 6},
-    {"frame": 118, "state": "POCKET", "blend": 5}
-  ]
-}
-```
-
-States: `RIGHT_HAND`, `LEFT_HAND`, `BOTH_HANDS`, `MOUTH`, `POCKET`, `HEAD`, `EAR`, `CHEST`, `BACK`, `BODY`, `TARGET_A`, `TARGET_B`, `WORLD`, `HOVER`, `FLIGHT`. `HAND` aliases the primary hand. The first stage must start at the selected start frame. Frames strictly increase; ordinary plans allow up to 64 stages.
-
-- `socket`: `AUTO`, `GRIP_R`, `GRIP_L`, `USE`, `BASE`, `CENTER`, saved `CUSTOM_A` or `CUSTOM_B`.
-- `offset`: `[x,y,z]` in local anchor coordinates as fractions of character height; `rotation_deg`: local XYZ Euler degrees.
-- `freeze`: freeze body/scene target at the stage start.
-- `HOVER`: `distance`, `height`, `side`, `gain`, `turns`, `spin_axis`; X is estimated prop long axis.
-- `FLIGHT`: `arc`, `turns`, `spin_axis`; requires preceding/following endpoints, integer turns, no consecutive FLIGHT or terminal FLIGHT.
-- `BOTH_HANDS`: two distinct grip points; no additional `offset`, `rotation_deg` or `freeze`.
-
-Dribble example, frames 1–60:
-
-```json
-{
-  "summary": "Three right-hand dribbles",
-  "dribble": {
-    "hand": "RIGHT_HAND",
-    "cycles": [
-      {"release": 3, "bounce": 10, "catch": 17},
-      {"release": 21, "bounce": 28, "catch": 35},
-      {"release": 39, "bounce": 46, "catch": 53}
-    ]
-  }
-}
-```
-
-Each cycle requires release < bounce < catch. Cycles must not overlap. All values are absolute integer frames inside the selected range; up to 1000 cycles.
-
-### Prop troubleshooting
-
-| Symptom | Resolution |
-|---|---|
-| N panel missing | Ensure correct archive for Blender (3.6–4.1 legacy, 4.2+ extension) and enable add-on; 3D Viewport → N → AI 动画 |
-| Plan created but prop static | Click Bake; check actual character motion/range |
-| Cannot bind prop | Use independent root; inspect parent, constraints, drivers, NLA, Delta Transform |
-| Sword gripped at wrong location | Preview GRIP_R/L, move and save; clear conflicting override and record full pose if needed |
-| Harmonica far from mouth | Calibrate mouth Empty, dimensions and USE; verify hand approaches lips |
-| Ball follows hand continuously | Check template/description, two complete cycles in Auto; choose explicit Dribble and check amplitude |
-| Ball floats or penetrates floor | Check ground Z, mesh/Empty reference and original transform/scale; horizontal floor only |
-| Ball separates or overlaps hand | Review release/catch, palm offset, scale; extreme motions may require manual event edits |
-| AI call fails | Check service URL, network permission, key and quota; local prop planning needs no API |
-| Prop out of sync after motion edit | Re-sample, plan and rebake |
-| Cannot rebake after mouth IK | Remove plugin wrist repair first |
-| Prop unexpectedly resized | Disable Auto scale or set ratio; inspect saved calibration scale |
-| Undo result | Restore previous prop Action or use Blender undo |
-
-## 14 Troubleshooting, privacy and limitations
+## 13 Troubleshooting, privacy and limitations
 
 | Problem | Suggested action |
 |---|---|
@@ -605,11 +392,10 @@ Each cycle requires release < bounce < catch. Cycles must not overlap. All value
 | Local generation OOM/stalls | Close other memory-heavy programs; try Lite, short clip, single sample; return to cloud if unavailable |
 | Mac cannot launch FlowHMR.exe | Expected platform limitation; browser demo or existing FBX |
 | Mocap succeeds but character does not animate | Check Armature selection, exported files, retargeting and auto-stitch settings |
-| Prop drifts after character edits | Replan and rebake |
 | Stop local inference | Cancelling Blender's wait may not stop backend; inspect its console and stop your own task if needed |
 
 **Privacy and licensing:** Never put personal credentials in releases, public logs or shared projects. Remote services can receive user-selected prompts, motion features or video. Upload only when you consent. Third-party model and software licenses apply separately; obtain authorization for SMPL-H/MANO. The source package retains the original GPL-3.0-or-later declaration. Confirm redistribution rights before public release.
 
-**Feature boundaries:** The rigid-prop engine does not include generic video prop 6DoF tracking, mesh semantic segmentation, full finger grasp optimization, full-body/two-hand IK, arbitrary collisions, articulated props, cloth or fluids. Dribbling is currently single-hand timing on a horizontal plane with fixed prop rotation, not full rigid-body physics. Review/calibrate uncertain contacts. Text descriptions cannot repair missing character performance by themselves.
+**Feature boundaries:** The add-on focuses on character motion generation, motion library/retargeting/stitching and local skeletal refinement; it does not include prop interaction or prop baking, generic video prop 6DoF tracking, full mesh collision detection, articulated props, cloth or fluid simulation. Local and AI refinement only modify the selected bones and frame range; back up projects before applying.
 
-**Validation:** The previous release preparation included Python syntax, five local regression tests (synthetic dribble, plan validation, mocked HTTP bridge/cache, URL policy and RNA property annotations), macOS shell syntax, ZIP and SHA256 checks. This documentation revision does not change the animation engine and does not constitute successful real Windows/macOS installation, testing across Blender versions, real FlowHMR/HY-Motion inference or character/prop baking. GitHub Actions results are only valid once the workflows actually run.
+**Validation:** 4.4.0 release preparation included add-on register/unregister and panel-draw checks (headless Blender 5.0), refinement/stitching/multi-actor regression tests, Python unit tests, macOS shell syntax, ZIP and SHA256 checks. Windows/macOS installation, Blender 4.2 and real FlowHMR/HY-Motion inference were not validated; GitHub Actions results are only valid once the workflows actually run.

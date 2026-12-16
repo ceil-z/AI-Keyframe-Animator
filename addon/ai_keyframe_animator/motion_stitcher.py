@@ -975,7 +975,7 @@ def sample_clip_onto_target_rig(
             rel_xy = q_rest_facing_align @ Vector((dx, dy, 0.0))
             hz = (float(p_src_w.z) - src_floor_z) * stride_scale + tgt_floor_z
 
-            q_hips = q_tgt_world_goal[tgt_hips_name]
+            q_hips = q_tgt_world_goal.get(tgt_hips_name, Quaternion((1.0, 0.0, 0.0, 0.0)))
             hips_world_pos.append(Vector((rel_xy.x, rel_xy.y, hz)))
             hips_world_rot.append(q_hips)
             hips_yaw.append(_compute_heading_yaw(q_hips, tgt_forward))
@@ -1261,7 +1261,14 @@ def _sample_actor_world_trajectory(
 
     # Support `.hymotion.json` in multi-actor mode too!
     if fp.suffix.lower() == ".json":
-        doc = json.loads(fp.read_text(encoding="utf-8"))
+        try:
+            doc = json.loads(fp.read_text(encoding="utf-8"))
+        except Exception as exc:
+            warnings.append(f"HY-Motion 文件 `{fp.name}` 无法解析（{exc}），已跳过。")
+            return None
+        if not isinstance(doc, dict):
+            warnings.append(f"HY-Motion 文件 `{fp.name}` 格式无效，已跳过。")
+            return None
         frames = doc.get("frames") or []
         if len(frames) < 2:
             warnings.append(f"HY-Motion 文件 `{fp.name}` 帧数不足，已跳过。")
@@ -1384,7 +1391,7 @@ def _sample_actor_world_trajectory(
                 q_goal[tname] = (qd @ q_tgt_to_scene).normalized()
 
             if abs(slot.arm_spread_deg) > 1e-3:
-                qh = q_goal[tgt_hips_name]
+                qh = q_goal.get(tgt_hips_name, id_q)
                 q_h_scene = (qh @ q_tgt_to_scene.inverted()).normalized()
                 q_sp_l = (q_h_scene @ q_arm_l @ q_h_scene.inverted()).normalized()
                 q_sp_r = (q_h_scene @ q_arm_r @ q_h_scene.inverted()).normalized()
@@ -1394,7 +1401,7 @@ def _sample_actor_world_trajectory(
                     elif j_idx in {17, 19, 21} or (37 <= j_idx <= 51):
                         q_goal[tname] = (q_sp_r @ q_goal[tname]).normalized()
 
-            hips_rot.append(q_goal[tgt_hips_name])
+            hips_rot.append(q_goal.get(tgt_hips_name, id_q))
             for _j_idx, tname in matched_children:
                 tpb = target_arm.pose.bones[tname]
                 parent_q = id_q
@@ -1530,7 +1537,7 @@ def _sample_actor_world_trajectory(
             p_scene = q_src_to_scene @ Vector((float(p_src_w.x), float(p_src_w.y), 0.0))
             raw_xy.append((float(p_scene.x), float(p_scene.y)))
             hips_z.append((float(p_src_w.z) - src_floor_z) * z_scale + tgt_floor_z)
-            hips_rot.append(q_goal[tgt_hips_name])
+            hips_rot.append(q_goal.get(tgt_hips_name, id_q))
 
             for _sname, tname in matched_pairs:
                 if tname == tgt_hips_name:
@@ -1696,7 +1703,23 @@ def retarget_multi_actor_scene(
 
         prev_h_q: Optional[Quaternion] = None
         prev_c_q: Dict[str, Quaternion] = {}
+        prev_e: Dict[str, Any] = {}
         child_bones = list(a["child_quats"].keys())
+
+        def bake_local_quat(pb, q, frame):
+            if pb.rotation_mode == "QUATERNION":
+                pb.rotation_quaternion = q
+                pb.keyframe_insert(data_path="rotation_quaternion", frame=frame)
+            elif pb.rotation_mode == "AXIS_ANGLE":
+                axis, angle = q.to_axis_angle()
+                pb.rotation_axis_angle = (angle, axis.x, axis.y, axis.z)
+                pb.keyframe_insert(data_path="rotation_axis_angle", frame=frame)
+            else:
+                pe = prev_e.get(pb.name)
+                e = q.to_euler(pb.rotation_mode, pe) if pe is not None else q.to_euler(pb.rotation_mode)
+                prev_e[pb.name] = e.copy()
+                pb.rotation_euler = e
+                pb.keyframe_insert(data_path="rotation_euler", frame=frame)
 
         for i in range(a["frame_count"]):
             rel_f = f_off + i
@@ -1711,12 +1734,7 @@ def retarget_multi_actor_scene(
             if prev_h_q is not None:
                 h_local_q.make_compatible(prev_h_q)
             prev_h_q = h_local_q.copy()
-            if hips_pb.rotation_mode == "QUATERNION":
-                hips_pb.rotation_quaternion = h_local_q
-                hips_pb.keyframe_insert(data_path="rotation_quaternion", frame=frame)
-            else:
-                hips_pb.rotation_euler = h_local_q.to_euler(hips_pb.rotation_mode)
-                hips_pb.keyframe_insert(data_path="rotation_euler", frame=frame)
+            bake_local_quat(hips_pb, h_local_q, frame)
 
             for bn in child_bones:
                 pb = ta.pose.bones.get(bn)
@@ -1726,12 +1744,7 @@ def retarget_multi_actor_scene(
                 if bn in prev_c_q:
                     q.make_compatible(prev_c_q[bn])
                 prev_c_q[bn] = q.copy()
-                if pb.rotation_mode == "QUATERNION":
-                    pb.rotation_quaternion = q
-                    pb.keyframe_insert(data_path="rotation_quaternion", frame=frame)
-                else:
-                    pb.rotation_euler = q.to_euler(pb.rotation_mode)
-                    pb.keyframe_insert(data_path="rotation_euler", frame=frame)
+                bake_local_quat(pb, q, frame)
 
         for fc in get_fcurves_for_id(ta):
             try:

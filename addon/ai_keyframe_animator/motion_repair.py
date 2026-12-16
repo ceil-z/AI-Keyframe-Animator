@@ -89,7 +89,7 @@ def _get_pb_quat(pb):
     return pb.rotation_euler.to_quaternion().normalized()
 
 
-def _set_and_key_pb_quat(pb, q, frame: float, prev_q=None):
+def _set_and_key_pb_quat(pb, q, frame: float, prev_q=None, euler_cache: Optional[Dict[str, Any]] = None):
     qn = q.copy().normalized()
     if prev_q is not None:
         qn.make_compatible(prev_q)
@@ -101,9 +101,56 @@ def _set_and_key_pb_quat(pb, q, frame: float, prev_q=None):
         pb.rotation_axis_angle = (ang, ax.x, ax.y, ax.z)
         pb.keyframe_insert(data_path="rotation_axis_angle", frame=frame)
     else:
-        pb.rotation_euler = qn.to_euler(pb.rotation_mode)
+        prev_e = euler_cache.get(pb.name) if euler_cache is not None else None
+        e = qn.to_euler(pb.rotation_mode, prev_e) if prev_e is not None else qn.to_euler(pb.rotation_mode)
+        pb.rotation_euler = e
+        if euler_cache is not None:
+            euler_cache[pb.name] = e.copy()
         pb.keyframe_insert(data_path="rotation_euler", frame=frame)
     return qn
+
+
+def _collect_action_paths(action, paths: Set[str]) -> None:
+    if action is None:
+        return
+    try:
+        if hasattr(action, "layers"):
+            for layer in action.layers:
+                for strip in layer.strips:
+                    for bag in getattr(strip, "channelbags", []):
+                        for fc in bag.fcurves:
+                            paths.add(fc.data_path)
+    except Exception:
+        pass
+    try:
+        legacy = getattr(action, "fcurves", None)
+        if legacy is not None:
+            for fc in legacy:
+                paths.add(fc.data_path)
+    except Exception:
+        pass
+
+
+def _animated_pose_paths(arm_obj) -> Set[str]:
+    """Data paths whose pose values are driven by the active Action, drivers or NLA strips."""
+    paths: Set[str] = set()
+    ad = getattr(arm_obj, "animation_data", None)
+    if not ad:
+        return paths
+    _collect_action_paths(getattr(ad, "action", None), paths)
+    for fc in getattr(ad, "drivers", []):
+        try:
+            paths.add(fc.data_path)
+        except Exception:
+            pass
+    for track in getattr(ad, "nla_tracks", []):
+        if track.mute:
+            continue
+        for strip in track.strips:
+            if getattr(strip, "mute", False):
+                continue
+            _collect_action_paths(getattr(strip, "action", None), paths)
+    return paths
 
 
 def _rot_q(axis, deg: float):
@@ -459,6 +506,7 @@ def repair_smooth_motion(
     kernel = [w / k_sum for w in kernel]
 
     prev_q: Dict[str, Any] = {}
+    prev_e: Dict[str, Any] = {}
     num_out = f_end - f_start + 1
     for idx in range(num_out):
         f = f_start + idx
@@ -474,7 +522,7 @@ def repair_smooth_motion(
                 q_blend = q_orig.slerp(q_avg, w_env).normalized()
             else:
                 q_blend = q_orig
-            prev_q[bn] = _set_and_key_pb_quat(pb, q_blend, float(f), prev_q.get(bn))
+            prev_q[bn] = _set_and_key_pb_quat(pb, q_blend, float(f), prev_q.get(bn), prev_e)
 
         if smooth_hips_loc and hips_name:
             hips_pb = arm_obj.pose.bones[hips_name]
@@ -557,10 +605,11 @@ def repair_arm_clearance(
         sampled_rows.append((f, new_qs))
 
     prev_q: Dict[str, Any] = {}
+    prev_e: Dict[str, Any] = {}
     for f, new_qs in sampled_rows:
         for bname, q_new in new_qs.items():
             pb = arm_obj.pose.bones[bname]
-            prev_q[bname] = _set_and_key_pb_quat(pb, q_new, float(f), prev_q.get(bname))
+            prev_q[bname] = _set_and_key_pb_quat(pb, q_new, float(f), prev_q.get(bname), prev_e)
 
     for fc in get_fcurves_for_id(arm_obj):
         try:
@@ -835,8 +884,36 @@ def apply_bone_layer_refinement(
     neck_in = bool(rig and "neck" in rig.bones and rig.bones["neck"] in active_bones)
     head_in = bool(rig and "head" in rig.bones and rig.bones["head"] in active_bones)
 
+    # Unkeyed pose channels are not reset by frame_set(); snapshot the base pose so each frame
+    # starts clean instead of accumulating the temporary in-memory edits made for parent evaluation.
+    base_channels: Dict[str, Any] = {}
+    for bn in ordered_bones:
+        pb = arm_obj.pose.bones[bn]
+        base_channels[bn] = (tuple(pb.rotation_quaternion), tuple(pb.rotation_euler), tuple(pb.rotation_axis_angle))
+    base_hips_loc = hips_pb.location.copy() if hips_pb is not None else None
+    animated_paths = _animated_pose_paths(arm_obj)
+
+    def _reset_unkeyed_channels() -> None:
+        for bn in ordered_bones:
+            pb = arm_obj.pose.bones[bn]
+            path = pb.path_from_id()
+            if (path + ".rotation_quaternion" in animated_paths or path + ".rotation_euler" in animated_paths
+                    or path + ".rotation_axis_angle" in animated_paths):
+                continue
+            q0, e0, a0 = base_channels[bn]
+            if tuple(pb.rotation_quaternion) != q0:
+                pb.rotation_quaternion = q0
+            if tuple(pb.rotation_euler) != e0:
+                pb.rotation_euler = e0
+            if tuple(pb.rotation_axis_angle) != a0:
+                pb.rotation_axis_angle = a0
+        if hips_pb is not None and base_hips_loc is not None:
+            if hips_pb.path_from_id() + ".location" not in animated_paths and tuple(hips_pb.location) != tuple(base_hips_loc):
+                hips_pb.location = base_hips_loc
+
     for f in frames:
         scene.frame_set(f)
+        _reset_unkeyed_channels()
         context.view_layer.update()
         w = _boundary_fade_weight(f, f_start, f_end, eff_fade)
         fwd, left, right, up = _get_live_character_axes(arm_obj, rig)
@@ -1009,10 +1086,11 @@ def apply_bone_layer_refinement(
 
     # Pass 2: Bake modified frames cleanly with quaternion continuity
     prev_q: Dict[str, Any] = {}
+    prev_e: Dict[str, Any] = {}
     for f, row_quats in baked_rot_rows:
         for bn, q_new in row_quats.items():
             pb = arm_obj.pose.bones[bn]
-            prev_q[bn] = _set_and_key_pb_quat(pb, q_new, float(f), prev_q.get(bn))
+            prev_q[bn] = _set_and_key_pb_quat(pb, q_new, float(f), prev_q.get(bn), prev_e)
 
     if active_hips_loc and hips_pb is not None:
         for f, loc_new in baked_loc_rows:

@@ -77,7 +77,7 @@ class VIEW3D_PT_ai_backend_center(bpy.types.Panel):
     bl_order=0
     def draw(self,context):
         p=get_addon_preferences(context);l=self.layout;d=read_setup()
-        l.label(text="Unified Motion Studio 4.2.2",icon="PREFERENCES")
+        l.label(text="Unified Motion Studio 4.4.0",icon="PREFERENCES")
         if not p:l.label(text="插件偏好不可用");return
         l.operator("ai_anim.open_setup",icon="SETTINGS")
         l.operator("ai_anim.apply_setup",icon="IMPORT")

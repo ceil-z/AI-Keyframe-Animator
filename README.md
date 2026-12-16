@@ -1,25 +1,33 @@
-# AI Keyframe Animator 4.2.2 · Unified Motion Studio
+# AI Keyframe Animator 4.4.0 · Unified Motion Studio
 
-> **4.2.2: unified multi-backend preview.** New users default to procedural CPU and the text-motion no-cloud-cost lock. All eight backends remain available. The lock permits procedural CPU, MDM, DiP and loopback-only local HY-Motion/ComfyUI; it skips the director API, uses direct English prompts (procedural supports Chinese) and blocks remote fallbacks. Cloud/custom service use requires explicit manual unlocking; applying setup profiles never unlocks access. Independent services may themselves contact external providers. All neural models require separate dependencies and weights; real inference remains unverified. [CPU guide](docs/FREE_CPU_en.md).
+> **4.4.0: simplification and stability preview.** The Universal Prop Studio (rigid-prop interaction) has been removed entirely to keep the add-on focused on character motion. New users still default to procedural CPU with the text-motion no-cloud-cost lock; all eight text-motion backends remain available. This release fixes unkeyed-bone offset accumulation and Euler discontinuities in local refinement, missing hips channels and AXIS_ANGLE baking in stitching/multi-actor retargeting, corrupt `.hymotion.json` handling, the extra SMART seam frame, and common English phrasing in procedural text motion. Real neural inference remains unverified. [CPU guide](docs/FREE_CPU_en.md).
 
 
-**Video mocap, text-to-motion, motion stitching and universal rigid-prop interaction for Blender**
+**Video mocap, text-to-motion, motion stitching and skeletal animation tools for Blender**
 
 **English** | [简体中文](README_zh.md)
 
 [Complete English guide](docs/USER_GUIDE_en.md) · [完整中文手册](docs/USER_GUIDE_zh.md) · [Publishing guide](docs/PUBLISH_en.md) · [中文发布指南](docs/PUBLISH_zh.md)
 
-An independent Blender add-on integrating FlowHMR video motion, HY-Motion text-to-motion, DeepSeek direction, motion libraries, retargeting, local skeletal refinement and rigid-prop animation (including sword grip recognition and single-hand basketball dribbling).
+An independent Blender add-on integrating FlowHMR video motion, HY-Motion text-to-motion, DeepSeek direction, motion libraries, retargeting and local skeletal refinement.
 
 > Cross-platform preview. The online bootstrap packages do not include Blender, third-party executables, large model weights, user credentials or licensed SMPL-H/MANO files. Windows/macOS setup and real GPU inference have not been validated end to end. The Blender UI remains primarily Chinese; the complete English guide maps actual Chinese labels to English explanations.
 
 
-## Previous release: 4.2.0: smart stitching and ModelScope
+## What's new in 4.4.0
+
+- Removed the Universal Prop Studio (rigid-prop interaction) module, panel, operators and scene settings completely, simplifying the add-on to video mocap, text-to-motion, motion stitching and skeletal refinement.
+- AI/local refinement: fixed unkeyed-bone offset accumulation across frames and Euler wraparound; smoothing, arm-clearance and grounding repair share the continuous conversion.
+- Stitching and multi-actor retargeting: missing hips channels no longer raise errors; AXIS_ANGLE bones are baked with their rotation mode; invalid `.hymotion.json` files are skipped with a warning; SMART seams no longer add one extra frame.
+- Procedural text motion accepts common English phrasings such as `raises both arms`.
+- Existing prop Actions or prop-related custom data in older projects are preserved as ordinary data but no longer have a panel entry.
+
+## 4.2.0: smart stitching and ModelScope
 
 - Smart stitching (default), dynamics-aware bridge and phase-matched crossfade; seam contact correction, phase matching and root-motion continuity. Results depend on the rig and motion.
 - Collapsible, searchable library and long queue with adjustable row count; no fixed clip-count cap, subject to memory and timeline limits. Remove entries or recoverably move source files; protection checks open scenes only.
 - Save/restore and import/export editable `.aistitch.json` recipes. One archive per successful bake; pending archive retained on failure; previous Actions retained. Recipes reference source files. Trimming must retain at least two source frames; regenerate to see changes.
-- CPU-only computers can use HF cloud or a separately deployed ModelScope Studio. Configure the actual HTTPS Gradio root, dedicated access key and matching model, then test. Download `AI_Motion_Studio-4.2.2-ModelScope-Deploy.zip` for deployment or GPU Notebook export. A ModelScope account token alone is not a motion inference API.
+- CPU-only computers can use HF cloud or a separately deployed ModelScope Studio. Configure the actual HTTPS Gradio root, dedicated access key and matching model, then test. Download `AI_Motion_Studio-4.4.0-ModelScope-Deploy.zip` for deployment or GPU Notebook export. A ModelScope account token alone is not a motion inference API.
 - Optional fallback on explicit HF quota exhaustion to an authorized ModelScope/local bridge/ComfyUI service; disabled by default, no fallback on uncertain network failure. Direct English prompts can skip the LLM director; valid matching cached motion is reused. ModelScope has its own quotas and possible costs; unlimited free inference is not promised.
 - The existing Windows/macOS wizard handles HF and local setup. Configure ModelScope manually in Blender's Backend Center. Recheck the selected backend and any legacy custom URL/key after applying a profile. HF keys are not reused for other backends.
 
@@ -28,11 +36,11 @@ An independent Blender add-on integrating FlowHMR video motion, HY-Motion text-t
 
 | Release asset | Purpose |
 |---|---|
-| `AI_Keyframe_Animator-4.2.2-Windows-Setup.zip` | Windows configuration wizard with both Blender archives |
-| `AI_Keyframe_Animator-4.2.2-macOS-Setup.zip` | macOS configuration wizard with both Blender archives |
-| `ai_keyframe_animator-4.2.2-blender42plus.zip` | Blender 4.2+ extension |
-| `ai_keyframe_animator-4.2.2-legacy36_41.zip` | Blender 3.6–4.1 legacy add-on, experimental |
-| `AI_Motion_Studio-4.2.2-ModelScope-Deploy.zip` | ModelScope Studio / Notebook deployment files |
+| `AI_Keyframe_Animator-4.4.0-Windows-Setup.zip` | Windows configuration wizard with both Blender archives |
+| `AI_Keyframe_Animator-4.4.0-macOS-Setup.zip` | macOS configuration wizard with both Blender archives |
+| `ai_keyframe_animator-4.4.0-blender42plus.zip` | Blender 4.2+ extension |
+| `ai_keyframe_animator-4.4.0-legacy36_41.zip` | Blender 3.6–4.1 legacy add-on, experimental |
+| `AI_Motion_Studio-4.4.0-ModelScope-Deploy.zip` | ModelScope Studio / Notebook deployment files |
 | `USER_GUIDE_zh.md` / `USER_GUIDE_en.md` | Standalone complete Chinese and English manuals |
 | `SHA256SUMS.txt` | Integrity checksums for release assets |
 
@@ -122,8 +130,8 @@ Option 5 requires an existing isolated ComfyUI source installation and its Pytho
 
 ## 05 Manual installation and upgrades
 
-- Blender 4.2+: Edit → Preferences → Get Extensions → menu → Install from Disk. Select `ai_keyframe_animator-4.2.2-blender42plus.zip`.
-- Blender 3.6–4.1: Edit → Preferences → Add-ons → Install, select `ai_keyframe_animator-4.2.2-legacy36_41.zip` and enable the add-on.
+- Blender 4.2+: Edit → Preferences → Get Extensions → menu → Install from Disk. Select `ai_keyframe_animator-4.4.0-blender42plus.zip`.
+- Blender 3.6–4.1: Edit → Preferences → Add-ons → Install, select `ai_keyframe_animator-4.4.0-legacy36_41.zip` and enable the add-on.
 - Linux: use the relevant archive above, start a compatible backend manually and configure its address.
 - Before upgrading, quit Blender and back up projects and preferences. Do not enable legacy and extension copies simultaneously; the project retains its original ID. Applying the setup profile changes backend settings but not the existing LLM key. Manual ZIP installation does not provision external programs or models.
 - After switching Blender versions, select the actual executable in setup and retest. Uninstalling the add-on does not remove model files, runtimes or caches. Back up and identify the directories before cleaning them; do not delete unrelated ComfyUI or FlowHMR projects.
@@ -154,9 +162,9 @@ The full official model's reference VRAM requirements exclude optional prompt en
 
 Launch Blender → press N in the 3D Viewport → `AI 动画`. Apply the configuration and test the LLM, HY-Motion and FlowHMR services as applicable to your installation. Enter your own keys and keep them out of public screenshots.
 
-Import a skinned character, select its Armature and first generate a 2–3-second English action, for example `A person walks forward for two steps.` For video, try a short, static-camera single-person clip. Check frame range, motion, root translation and orientation. Test stitching with two clips, then plan and bake one prop. Save a separate test project before tackling complicated shots.
+Import a skinned character, select its Armature and first generate a 2–3-second English action, for example `A person walks forward for two steps.` For video, try a short, static-camera single-person clip. Check frame range, motion, root translation and orientation. Test stitching with two clips and local skeletal refinement. Save a separate test project before tackling complicated shots.
 
-A successful connection alone is not acceptance: text-to-motion must actually produce, import and play a clip; video mocap must export/import real motion; stitching must have acceptable seams; prop baking must create an Action with suitable contacts, dimensions and ground clearance. Read backend logs when a test fails.
+A successful connection alone is not acceptance: text-to-motion must actually produce, import and play a clip; video mocap must export/import real motion; stitching must have acceptable seams; refinement must keep feet grounded and reduce jitter without disturbing other bones. Read backend logs when a test fails.
 
 
 ## Features and complete documentation
@@ -168,9 +176,8 @@ A successful connection alone is not acceptance: text-to-motion must actually pr
 | HY-Motion | Single text-motion clips and LLM-assisted story segmentation |
 | Motion library | FBX/BVH/HY-Motion JSON, retargeting, ordering, transition bridges and crossfades |
 | Skeletal refinement | Ground correction, quaternion smoothing, arm clearance and AI edits |
-| Universal Prop Studio | Contact sockets, grip, pickup/place, hand transfer, mouth/head anchors, hover, throw/catch and dribble |
 
-The full manual contains installation and backend configuration, all major panel settings/defaults, six prop workflows, JSON examples, troubleshooting, privacy, licensing and validation boundaries. See [English guide](docs/USER_GUIDE_en.md) or [Chinese guide](docs/USER_GUIDE_zh.md). The Setup archives include both guides at their root.
+The full manual contains installation and backend configuration, all major panel settings/defaults, troubleshooting, privacy, licensing and validation boundaries. See [English guide](docs/USER_GUIDE_en.md) or [Chinese guide](docs/USER_GUIDE_zh.md). The Setup archives include both guides at their root.
 
 ## Development and release
 
@@ -184,7 +191,7 @@ python -m unittest discover -s tests -p "test_*.py"
 python scripts/build_release.py
 ```
 
-Push the matching version tag `v4.2.2` to trigger the release workflow. All configured tests must pass before it creates the preview Release containing five ZIP archives, both standalone manuals and checksums. See the [publishing guide](docs/PUBLISH_en.md) for first publication and updates. The workflow has been prepared, not remotely executed. The Blender CI matrix covers selected registration and Action smoke tests, not real model inference or complete installation validation.
+Push the matching version tag `v4.4.0` to trigger the release workflow. All configured tests must pass before it creates the preview Release containing five ZIP archives, both standalone manuals and checksums. See the [publishing guide](docs/PUBLISH_en.md) for first publication and updates. The workflow has been prepared, not remotely executed. The Blender CI matrix covers selected registration and Action smoke tests, not real model inference or complete installation validation.
 
 See [LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), [SECURITY.md](SECURITY.md) and [VALIDATION.md](VALIDATION.md). Confirm source redistribution rights before publishing. Third-party model and software licenses apply separately. No external models or personal API keys are redistributed.
 

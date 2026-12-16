@@ -4,31 +4,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"addon"))
 sys.path.insert(0,str(ROOT/"runtime"))
-from ai_keyframe_animator import prop_dribble as dr
-from ai_keyframe_animator import prop_planner as planner
 from ai_keyframe_animator import local_motion_backends as backend
 from ai_keyframe_animator import t2m_client as t2m
 from smpl_format import motion_document
 import hymotion_bridge
 class CoreTests(unittest.TestCase):
-    def test_dribble(self):
-        for fps in (24,30,60):
-            n=round(3.6*fps)+1
-            z=[.47+.09*math.cos(2*math.pi*i/(fps*.6)) for i in range(n)]
-            cycles,_=dr.infer_cycles(z,[v-.48 for v in z],fps,.14)
-            self.assertGreaterEqual(len(cycles),5)
-            cs=[{k:v+1 for k,v in c.items()} for c in cycles]
-            path,_=dr.trajectory(z,[(0.,0.)]*n,1,n,cs,.14,fps,5.77)
-            for c in cs:
-                self.assertAlmostEqual(path[c["bounce"]-1][3],0)
-                self.assertAlmostEqual(path[c["catch"]-1][3]+.14,z[c["catch"]-1])
-            self.assertTrue(all(p[3]>=0 for p in path))
-        self.assertEqual(dr.infer_cycles([.46]*120,[0.]*120,30,.14)[0],[])
-    def test_planner(self):
-        p=planner.validate({"phases":[{"frame":1,"state":"RIGHT_HAND"},{"frame":20,"state":"MOUTH"}]},1,40,"RIGHT_HAND")
-        self.assertEqual(p["phases"][1]["state"],"MOUTH")
+    def test_procedural_aliases(self):
+        from ai_keyframe_animator import free_motion as fm
+        self.assertEqual(fm.action_for("A person slowly raises both arms.")[0],"raise")
+        self.assertEqual(fm.action_for("双手抬起")[0],"raise")
+        self.assertEqual(fm.action_for("A person walks forward for two steps.")[0],"walk")
         with self.assertRaises(ValueError):
-            planner.validate({"phases":[{"frame":1,"state":"RIGHT_HAND"},{"frame":20,"state":"FLIGHT"}]},1,40,"RIGHT_HAND")
+            fm.action_for("A person does a complex backflip.")
     def test_bridge(self):
         doc=motion_document({"Rh":[[0.,0.,0.],[0.,0.,0.]],"trans":[[0.,0.,0.],[0.,.01,0.]],"poses":[[0.]*156,[0.]*156]})
         class FakeEngine(hymotion_bridge.MotionEngine):

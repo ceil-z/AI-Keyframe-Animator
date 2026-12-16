@@ -27,7 +27,7 @@ ACTIONS = [
  ('turn_left','左转',('向左转','左转','左转身','turn left')),
  ('turn_right','右转',('向右转','右转','右转身','turn right')),
  ('turn','转身',('转身','转圈','turn around','turn')),
- ('raise','双手抬起',('举起双手','抬起双手','张开双臂','抬起双臂','双臂抬起','双手抬起','举手','raise both arms','raise arms','raise hands','raise both hands')),
+ ('raise','双手抬起',('举起双手','抬起双手','张开双臂','抬起双臂','双臂抬起','双手抬起','举手','raise both arms','raises both arms','raise arms','raises arms','raise hands','raises hands','raise both hands','raises both hands')),
  ('wave','挥手',('挥手','招手','wave','waving')),
  ('squat','下蹲',('下蹲','蹲下','深蹲','squat','crouch')),
  ('jump','跳跃',('跳跃','跳起','跳一下','jump','hop')),

@@ -1,3 +1,10 @@
+# 4.4.0 Simplification and stability fixes
+
+- Remove the Universal Prop Studio (rigid-prop interaction): all five `prop_*` modules, its side-panel, operators and `scene.ai_prop_studio` settings are gone.
+- Fix AI/local skeletal refinement: unkeyed bones no longer accumulate offsets across frames; Euler values stay continuous across ±180°; smooth, arm-clearance and grounding repairs share the fix.
+- Fix motion stitching and multi-actor retargeting: missing hips channels no longer raise `KeyError`; AXIS_ANGLE bones are baked with their rotation mode; invalid `.hymotion.json` files are skipped with a warning; SMART seam intervals no longer add one extra frame.
+- Procedural text motion accepts common English plural phrasings such as `raises both arms`.
+
 # 4.2.2 Unified Motion Studio Preview
 
 - Preserve all eight text-motion backends and FlowHMR, motion/prop workflows, local runtimes and cross-platform installers.
